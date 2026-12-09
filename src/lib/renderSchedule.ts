@@ -18,7 +18,7 @@ export interface DbGame {
   round: string | null
   status: 'upcoming' | 'finished'
   live_status?: string | null
-  seats: { seat: string; team: string; player: string | null; rank?: number; points?: number; pt?: number; penalty?: number }[]
+  seats: { seat: string; team: string; player: string | null; rank?: number; points?: number; pt?: number }[]
 }
 
 export function mapDbGame(g: DbGame): Game {
@@ -37,7 +37,6 @@ export function mapDbGame(g: DbGame): Game {
       rank: s.rank,
       points: s.points,
       pt: s.pt,
-      penalty: s.penalty,
     })),
   }
 }

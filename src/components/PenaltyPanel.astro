@@ -1,0 +1,176 @@
+---
+import { season } from '../lib/data'
+const { editable = false } = Astro.props
+---
+<div id="penalty-panel" data-editable={editable}>
+  <h2>判罚记录</h2>
+  {editable && <form id="penalty-form" class="penalty-form" hidden>
+    <label>赛季 <input name="season" value={season.season} pattern="[0-9]{2}-[0-9]{2}" list="penalty-seasons" required /><datalist id="penalty-seasons"><option value={season.season} /></datalist></label>
+    <label>阶段 <select name="stage"><option>常规赛</option><option>半决赛</option><option>决赛</option></select></label>
+    <label>日期 <input name="date" type="date" required /></label>
+    <label>对象类型 <select name="target_type"><option value="team">队伍</option><option value="player">选手</option></select></label>
+    <label>队伍 <select name="team" required></select></label>
+    <label id="penalty-player-label" hidden>选手 <select name="player"></select></label>
+    <label>判罚分数 <input name="amount" type="number" step="1" max="-1" required placeholder="负整数，如 -10" /></label>
+    <label class="penalty-reason">判罚原因 <textarea name="reason" required rows="2"></textarea></label>
+    <button type="submit" id="penalty-submit">录入判罚</button>
+    <button type="button" id="penalty-cancel" hidden>取消编辑</button>
+  </form>}
+  <p id="penalty-message" role="status"></p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>赛季</th><th>阶段</th><th>日期</th><th>对象</th><th>判罚</th><th>原因</th>{editable && <th>操作</th>}</tr></thead>
+    <tbody id="penalty-list"></tbody>
+  </table></div>
+</div>
+<style>
+  .penalty-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 16px 0; }
+  .penalty-form[hidden] { display: none; }
+  .penalty-form label { display: flex; flex-direction: column; gap: 4px; }
+  .penalty-form label[hidden] { display: none; }
+  .penalty-form input, .penalty-form select, .penalty-form textarea { padding: 8px; font: inherit; }
+  .penalty-reason { flex-basis: 100%; }
+  button { padding: 8px 12px; cursor: pointer; }
+  td { white-space: normal; }
+</style>
+<script>
+  import { supabase } from '../lib/supabase'
+  import roster from '../../data/current_roster.json'
+  import teams from '../../data/teams.json'
+  import { validatePenalty } from '../lib/penalties'
+  import type { Penalty } from '../lib/penalties'
+
+  const panel = document.getElementById('penalty-panel')!
+  const form = document.getElementById('penalty-form') as HTMLFormElement | null
+  const list = document.getElementById('penalty-list')!
+  const message = document.getElementById('penalty-message')!
+  const submit = document.getElementById('penalty-submit') as HTMLButtonElement | null
+  const cancel = document.getElementById('penalty-cancel') as HTMLButtonElement | null
+  let role: string | null = null
+  let editingId: string | null = null
+  let records: Penalty[] = []
+  let saving = false
+
+  function fillPlayers() {
+    if (!form) return
+    const player = form.elements.namedItem('player') as HTMLSelectElement
+    const team = (form.elements.namedItem('team') as HTMLSelectElement).value
+    player.replaceChildren(...(roster.teams.find((item) => item.name === team)?.roster ?? []).map((name) => new Option(name, name)))
+    const isPlayer = (form.elements.namedItem('target_type') as HTMLSelectElement).value === 'player'
+    document.getElementById('penalty-player-label')!.hidden = !isPlayer
+    player.required = isPlayer
+  }
+
+  function resetForm() {
+    form?.reset()
+    editingId = null
+    if (submit) submit.textContent = '录入判罚'
+    if (cancel) cancel.hidden = true
+    fillPlayers()
+  }
+
+  function render() {
+    list.replaceChildren()
+    for (const record of records) {
+      const row = document.createElement('tr')
+      const values = [record.season, record.stage, record.date, record.target_type === 'player' ? `${record.team} / ${record.player}` : `${record.team}（队伍）`, String(record.amount), record.reason]
+      values.forEach((value, index) => {
+        const cell = document.createElement('td')
+        cell.textContent = value
+        if (index === 4) cell.className = 'penalty'
+        if (index === 5) { cell.style.whiteSpace = 'pre-wrap'; cell.style.minWidth = '180px' }
+        row.appendChild(cell)
+      })
+      if (panel.dataset.editable === 'true') {
+        const cell = document.createElement('td')
+        if (role === 'admin') {
+          const button = document.createElement('button')
+          button.type = 'button'
+          button.textContent = '编辑'
+          button.addEventListener('click', () => {
+            if (!form || saving) return
+            editingId = record.id
+            for (const key of ['season', 'stage', 'date', 'target_type', 'team', 'amount', 'reason'] as const) {
+              (form.elements.namedItem(key) as HTMLInputElement).value = String(record[key])
+            }
+            fillPlayers()
+            ;(form.elements.namedItem('player') as HTMLSelectElement).value = record.player ?? ''
+            submit!.textContent = '保存判罚修改'
+            cancel!.hidden = false
+            form.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          })
+          cell.appendChild(button)
+        }
+        row.appendChild(cell)
+      }
+      list.appendChild(row)
+    }
+    if (!records.length) {
+      const cell = document.createElement('td')
+      cell.colSpan = panel.dataset.editable === 'true' ? 7 : 6
+      cell.textContent = '暂无判罚记录。'
+      const row = document.createElement('tr')
+      row.appendChild(cell)
+      list.appendChild(row)
+    }
+  }
+
+  async function loadRecords() {
+    const { data, error } = await supabase.from('penalties').select('*').order('date', { ascending: false })
+    if (error) { message.textContent = '加载判罚失败：' + error.message; return }
+    records = data ?? []
+    render()
+  }
+
+  form?.addEventListener('change', (event) => {
+    const name = (event.target as HTMLInputElement).name
+    if (name === 'team' || name === 'target_type') fillPlayers()
+  })
+  cancel?.addEventListener('click', resetForm)
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    if (saving || !form) return
+    const fields = new FormData(form)
+    const payload = {
+      season: String(fields.get('season')).trim(), stage: String(fields.get('stage')),
+      date: String(fields.get('date')), target_type: String(fields.get('target_type')),
+      team: String(fields.get('team')), player: fields.get('target_type') === 'player' ? String(fields.get('player')) : null,
+      amount: Number(fields.get('amount')), reason: String(fields.get('reason')).trim(),
+    }
+    const validation = validatePenalty(payload)
+    if (validation) { message.textContent = validation; return }
+    if (!window.confirm(`${editingId ? '修改' : '录入'} ${payload.player ?? payload.team} 的 ${payload.amount} 分判罚？这会立即影响对应阶段榜单。`)) return
+    saving = true
+    submit!.disabled = true
+    try {
+      const result = editingId
+        ? await supabase.from('penalties').update(payload).eq('id', editingId)
+        : await supabase.from('penalties').insert(payload)
+      if (result.error) { message.textContent = '保存失败：' + result.error.message; return }
+      resetForm()
+      message.textContent = '判罚已保存，已计入对应赛季阶段的积分。'
+      await loadRecords()
+    } catch {
+      message.textContent = '网络异常，保存状态未知，请刷新记录确认后再操作。'
+    } finally {
+      saving = false
+      submit!.disabled = false
+    }
+  })
+
+  void (async () => {
+    if (form) {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (!session) return
+      const { data } = await supabase.from('profiles').select('role').eq('id', session.user.id).single()
+      role = data?.role ?? null
+      form.hidden = role !== 'admin' && role !== 'referee'
+      ;(form.elements.namedItem('team') as HTMLSelectElement).replaceChildren(...teams.teams.map((team) => new Option(team.name, team.name)))
+      fillPlayers()
+      const { data: games } = await supabase.from('games').select('*')
+      for (const season of new Set<string>((games ?? []).map((game: any) => game.season))) {
+        document.getElementById('penalty-seasons')?.appendChild(new Option(season, season))
+      }
+    }
+    await loadRecords()
+  })()
+</script>

@@ -54,6 +54,7 @@ for (const t of roster.teams) t.roster.forEach((n, i) => rosterIndex.set(n, i))
   </script>
   <script>
     import { supabase } from '../lib/supabase'
+    import { loadPenalties } from '../lib/penaltiesClient'
     import { season, teams } from '../lib/data'
     import rosterRaw from '../../data/current_roster.json'
     import { mapDbGame } from '../lib/renderSchedule'
@@ -69,15 +70,17 @@ for (const t of roster.teams) t.roster.forEach((n, i) => rosterIndex.set(n, i))
 
     ;(async () => {
       const { data, error } = await supabase.from('games').select('*').eq('status', 'finished')
-      if (error || !data || data.length === 0) return // 保留静态回退
+      if (error || !data) return // 保留静态回退
+      const penalties = await loadPenalties(season.season)
+      const penaltiesFor = (name: string) => penalties.filter((penalty) => penalty.stage === name)
       const games = (data as any[]).filter((g) => g.season === season.season).map(mapDbGame)
-      if (games.length === 0) return
+      if (games.length === 0 && penalties.length === 0) return
       // 已有赛果：隐藏「本赛季尚未开始」横幅
       document.getElementById('season-not-started')?.remove()
 
       const byStage = (name: string) => games.filter((g) => g.stage === name)
-      const regTotals = stageTeamTotals(byStage('常规赛'))
-      const semiTotals = stageTeamTotals(byStage('半决赛'))
+      const regTotals = stageTeamTotals(byStage('常规赛'), penaltiesFor('常规赛'))
+      const semiTotals = stageTeamTotals(byStage('半决赛'), penaltiesFor('半决赛'))
       const carryFor = (stageName: string) =>
         stageName === '常规赛' ? () => 0 : stageName === '半决赛' ? carryFrom(regTotals) : carryFrom(semiTotals)
 
@@ -88,8 +91,8 @@ for (const t of roster.teams) t.roster.forEach((n, i) => rosterIndex.set(n, i))
         // 常规赛：显示全部队伍/选手（未参赛 0 分参与排名）；半决赛/决赛：常规赛完结前保持空榜
         const seedTeams = stage.name === '常规赛' ? teamNames : undefined
         const seedRoster = stage.name === '常规赛' ? rosterPairs : undefined
-        const teamBoard = computeTeamBoard(aggregateTeamBoard(g, carryFor(stage.name), seedTeams), stage.promoteRank, teamNames)
-        const playerBoard = computePlayerBoard(aggregatePlayerBoard(g, undefined, seedRoster), { teamOrder: teamNames, rosterIndex })
+        const teamBoard = computeTeamBoard(aggregateTeamBoard(g, carryFor(stage.name), seedTeams, penaltiesFor(stage.name)), stage.promoteRank, teamNames)
+        const playerBoard = computePlayerBoard(aggregatePlayerBoard(g, seedRoster, penaltiesFor(stage.name)), { teamOrder: teamNames, rosterIndex })
         const asOf = standingsAsOf(g)
         panel.innerHTML =
           `<h2>${stage.name}</h2>` +

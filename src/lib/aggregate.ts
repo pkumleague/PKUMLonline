@@ -1,5 +1,6 @@
 import type { Game, PlayerBoardRow, TeamBoardRow, Wins } from './types'
 import { round1 } from './standings'
+import type { Penalty } from './penalties'
 
 /**
  * 榜单聚合：从完赛半庄（seats 含 rank/points）聚合出队伍榜/个人榜的原始行，
@@ -10,7 +11,7 @@ import { round1 } from './standings'
  * - 单场队伍/个人积分 = 素点 + 顺位点
  * - 顺位点：1位 +45 / 2位 +5 / 3位 −15 / 4位 −35（和为 0，每场总分严格归零）
  * - 持越 = 上一阶段队伍总积分折半（章程第 0 条「分数折半持越」）
- * - 判罚：个人积分中扣除（penalty 为负值时相加），数据来源待定，先用 penaltyOf 回调注入
+ * - 判罚：统一由独立判罚系统提供；队伍判罚只扣队伍，选手判罚同时扣个人与队伍
  */
 
 export const RANK_POINTS: Record<'1' | '2' | '3' | '4', number> = {
@@ -76,6 +77,7 @@ export function aggregateTeamBoard(
   games: Game[],
   carryOf: (team: string) => number = () => 0,
   allTeams?: string[],
+  penalties: Penalty[] = [],
 ): TeamBoardRow[] {
   const map = new Map<string, TeamBoardRow>()
   if (allTeams) {
@@ -98,10 +100,9 @@ export function aggregateTeamBoard(
         stageRaw: 0,
         wins: { '1': 0, '2': 0, '3': 0, '4': 0 },
       }
-      // 积分：优先用录入人确认的 pt，否则按同分平分规则现算；判罚并入队伍积分
+      // 积分：优先用录入人确认的 pt，否则按同分平分规则现算
       const pts = s.pt != null ? s.pt : round1(rawScoreOf(scores[i]!) + rp[i])
-      const pen = s.penalty ?? 0
-      row.stagePoints = round1(row.stagePoints + pts + pen)
+      row.stagePoints = round1(row.stagePoints + pts)
       row.stageRaw = round1(row.stageRaw + rawScoreOf(scores[i]!))
       // 位次统计：优先用存储的 rank（录入人可手动选），否则按分数推导
       const r = String(s.rank ?? ranks[i]) as keyof Wins
@@ -109,14 +110,20 @@ export function aggregateTeamBoard(
       map.set(s.team, row)
     })
   }
-  return [...map.values()].map((r) => ({ ...r, carry: round1(carryOf(r.team)) }))
+  for (const penalty of penalties) {
+    const row = map.get(penalty.team) ?? { team: penalty.team, carry: 0, stagePoints: 0, stageRaw: 0, wins: { '1': 0, '2': 0, '3': 0, '4': 0 } }
+    row.penalty = (row.penalty ?? 0) + penalty.amount
+    row.stagePoints = round1(row.stagePoints + penalty.amount)
+    map.set(row.team, row)
+  }
+  return [...map.values()].map((r) => ({ ...r, penalty: r.penalty ?? 0, carry: round1(carryOf(r.team)) }))
 }
 
-/** 聚合个人榜：传入某阶段全部完赛对局；penaltyOf 给出各选手判罚（默认 0，负值表示扣分）；allRoster 提供种子选手（未参赛也显示，0 分参与排名） */
+/** 聚合个人榜：传入某阶段全部完赛对局和判罚；allRoster 提供未参赛的种子选手。 */
 export function aggregatePlayerBoard(
   games: Game[],
-  penaltyOf: (name: string) => number = () => 0,
   allRoster?: { team: string; name: string }[],
+  penalties: Penalty[] = [],
 ): PlayerBoardRow[] {
   const map = new Map<string, PlayerBoardRow>()
   if (allRoster) {
@@ -151,44 +158,32 @@ export function aggregatePlayerBoard(
       }
       row.rawPoints = round1(row.rawPoints + rawScoreOf(scores[i]!))
       const pts = s.pt != null ? s.pt : round1(rawScoreOf(scores[i]!) + rp[i])
-      const pen = s.penalty ?? 0
-      row.penalty = round1(row.penalty + pen)
-      row.points = round1(row.points + pts + pen)
+      row.points = round1(row.points + pts)
       const r = String(s.rank ?? ranks[i]) as keyof Wins
       if (r in row.wins) row.wins[r]++
       if (scores[i]! > row.maxScore) row.maxScore = scores[i]!
       map.set(s.name, row)
     })
   }
+  for (const penalty of penalties) {
+    if (penalty.target_type !== 'player' || !penalty.player) continue
+    const row = map.get(penalty.player) ?? { team: penalty.team, name: penalty.player, points: 0, rawPoints: 0, penalty: 0, wins: { '1': 0, '2': 0, '3': 0, '4': 0 }, maxScore: Number.NEGATIVE_INFINITY }
+    row.penalty += penalty.amount
+    row.points = round1(row.points + penalty.amount)
+    map.set(row.name, row)
+  }
   return [...map.values()].map((r) => {
-    // 座位级判罚（每场每选手）已累加进 r.penalty；penaltyOf 为额外的全局判罚（如赛季级）
-    const penalty = round1(r.penalty + penaltyOf(r.name))
     return {
       ...r,
       // 最高分 = 真实最高（可为负数）；未参赛（-Infinity）归一为 0（页面显示 -）
       maxScore: r.maxScore === Number.NEGATIVE_INFINITY ? 0 : r.maxScore,
-      penalty,
-      points: round1(r.points + penaltyOf(r.name)),
     }
   })
 }
 
 /** 某阶段各队总积分（供下一阶段算持越） */
-export function stageTeamTotals(games: Game[]): Map<string, number> {
-  const totals = new Map<string, number>()
-  for (const g of games) {
-    if (g.status !== 'finished' || g.seats.length !== 4) continue
-    const scores = g.seats.map((s) => s.points)
-    if (scores.some((p) => p == null)) continue
-    const rp = rankPointsForScores(scores as number[])
-    g.seats.forEach((s, i) => {
-      if (!s.team) return
-      const pts = s.pt != null ? s.pt : round1(rawScoreOf(scores[i]!) + rp[i])
-      const pen = s.penalty ?? 0
-      totals.set(s.team, round1((totals.get(s.team) ?? 0) + pts + pen))
-    })
-  }
-  return totals
+export function stageTeamTotals(games: Game[], penalties: Penalty[] = []): Map<string, number> {
+  return new Map(aggregateTeamBoard(games, undefined, undefined, penalties).map((row) => [row.team, row.stagePoints]))
 }
 
 /** 由上一阶段总积分生成持越回调：carry = 上阶段总分 / 2 */

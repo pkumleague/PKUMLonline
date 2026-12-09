@@ -8,10 +8,10 @@ import AdminShell from '../../components/admin/AdminShell.astro'
     <p id="profile"></p>
     <ul class="admin-links" id="admin-links">
       <li class="admin-only"><a href={`${import.meta.env.BASE_URL}admin/announcements/`}>公告管理</a></li>
-      <li class="admin-only"><a href={`${import.meta.env.BASE_URL}admin/schedule/`}>赛程管理</a></li>
+      <li><a href={`${import.meta.env.BASE_URL}admin/schedule/`}>赛程、赛果与判罚管理</a></li>
       <li><a href={`${import.meta.env.BASE_URL}teams/`}>队伍与选手（名单见 data/current_roster.json）</a></li>
     </ul>
-    <section class="export-panel admin-only">
+    <section class="export-panel">
       <h2>积分榜图片导出</h2>
       <p>按当前阶段的已完赛赛果生成图片；图片规则与前台积分榜一致。</p>
       <div class="export-actions">
@@ -36,6 +36,7 @@ import AdminShell from '../../components/admin/AdminShell.astro'
   </style>
   <script>
     import { supabase } from '../../lib/supabase'
+    import { loadPenalties } from '../../lib/penaltiesClient'
     import { season, teams } from '../../lib/data'
     import rosterRaw from '../../../data/current_roster.json'
     import { mapDbGame } from '../../lib/renderSchedule'
@@ -59,7 +60,7 @@ import AdminShell from '../../components/admin/AdminShell.astro'
     const lightTeams = new Set(['樱花', '雷电', '赤坂', '凤凰', 'AB'])
 
     const imageLayout = {
-      team: { width: 720, title: 42, header: 25, row: 25, footer: 28 },
+      team: { width: 765, title: 42, header: 25, row: 25, footer: 28 },
       player: { width: 1000, title: 42, header: 25, row: 25, footer: 28 },
     }
 
@@ -149,7 +150,7 @@ import AdminShell from '../../components/admin/AdminShell.astro'
           }
 
           const isNegative = value.startsWith('-') && (isPoints || header === '判罚')
-          ctx.font = `${isRaw ? 'italic ' : ''}${isPoints || (options.kind === 'team' && i === 0) ? '700 16px' : '400 14px'} "方正大黑"`
+          ctx.font = `${isRaw ? 'italic ' : ''}${isPoints || header === '判罚' || (options.kind === 'team' && i === 0) ? '700 16px' : '400 14px'} "方正大黑"`
           if (row.team && isTeam) {
             ctx.font = '700 14px "方正大黑"'
             ctx.fillStyle = lightTeams.has(row.team) ? '#1f2328' : '#fff'
@@ -208,22 +209,24 @@ import AdminShell from '../../components/admin/AdminShell.astro'
     async function currentBoards() {
       const { data, error } = await supabase.from('games').select('*').eq('status', 'finished')
       if (error) throw error
+      const penalties = await loadPenalties(season.season)
+      const penaltiesFor = (name: string) => penalties.filter((penalty) => penalty.stage === name)
       const games = (data ?? []).filter((game: any) => game.season === season.season).map(mapDbGame)
       const stageNames = season.stages.map((stage) => stage.name)
-      const stageName = activeStageFromGames(games, stageNames) ?? stageNames[0]
+      const stageName = activeStageFromGames([...games, ...penalties], stageNames) ?? stageNames[0]
       const stage = season.stages.find((item) => item.name === stageName)!
       const byStage = (name: string) => games.filter((game) => game.stage === name)
-      const regTotals = stageTeamTotals(byStage('常规赛'))
-      const semiTotals = stageTeamTotals(byStage('半决赛'))
+      const regTotals = stageTeamTotals(byStage('常规赛'), penaltiesFor('常规赛'))
+      const semiTotals = stageTeamTotals(byStage('半决赛'), penaltiesFor('半决赛'))
       const carry = stageName === '常规赛' ? () => 0 : stageName === '半决赛' ? carryFrom(regTotals) : carryFrom(semiTotals)
       const stageGames = byStage(stageName)
       const teamRows = computeTeamBoard(
-        aggregateTeamBoard(stageGames, carry, stageName === '常规赛' ? teamNames : undefined),
+        aggregateTeamBoard(stageGames, carry, stageName === '常规赛' ? teamNames : undefined, penaltiesFor(stageName)),
         stage.promoteRank,
         teamNames,
       )
       const playerRows = computePlayerBoard(
-        aggregatePlayerBoard(stageGames, undefined, stageName === '常规赛' ? rosterPairs : undefined),
+        aggregatePlayerBoard(stageGames, stageName === '常规赛' ? rosterPairs : undefined, penaltiesFor(stageName)),
         { teamOrder: teamNames, rosterIndex },
       )
       return { stage, stageGames, teamRows, playerRows }
@@ -242,16 +245,16 @@ import AdminShell from '../../components/admin/AdminShell.astro'
       const { stage, stageGames, teamRows } = await currentBoards()
       const regular = stage.name === '常规赛'
       const headers = regular
-        ? ['顺位', '队伍', '积分', '素点', '差', '晋级线差', '场次', '1位', '2位', '3位', '4位']
-        : ['顺位', '队伍', '积分', `${stage.name}积分`, '持越', '差', stage.name === '决赛' ? '一位差' : '晋级线差', '场次', '1位', '2位', '3位', '4位']
+        ? ['顺位', '队伍', '积分', '素点', '判罚', '差', '晋级线差', '场次', '1位', '2位', '3位', '4位']
+        : ['顺位', '队伍', '积分', `${stage.name}积分`, '持越', '判罚', '差', stage.name === '决赛' ? '一位差' : '晋级线差', '场次', '1位', '2位', '3位', '4位']
       const widths = regular
-        ? [50, 92, 115, 76, 45, 68, 55, 55, 55, 55, 54]
-        : [50, 80, 100, 105, 80, 45, 70, 55, 34, 34, 34, 33]
+        ? [50, 92, 115, 76, 45, 45, 68, 55, 55, 55, 55, 54]
+        : [50, 80, 100, 105, 80, 45, 45, 70, 55, 34, 34, 34, 33]
       const rows = teamRows.map((row) => ({
         team: row.team,
         values: regular
-          ? [String(row.rank), row.team, formatPt(row.points), formatPt(row.stageRaw), formatPt(row.diff), signed(row.advDiff), `${row.games}/${stage.totalGames}`, String(row.wins['1']), String(row.wins['2']), String(row.wins['3']), String(row.wins['4'])]
-          : [String(row.rank), row.team, formatPt(row.points), formatPt(row.stagePoints), formatPt(row.carry), formatPt(row.diff), signed(stage.name === '决赛' ? row.firstDiff : row.advDiff), `${row.games}/${stage.totalGames}`, String(row.wins['1']), String(row.wins['2']), String(row.wins['3']), String(row.wins['4'])],
+          ? [String(row.rank), row.team, formatPt(row.points), formatPt(row.stageRaw), row.penalty ? String(row.penalty) : '', formatPt(row.diff), signed(row.advDiff), `${row.games}/${stage.totalGames}`, String(row.wins['1']), String(row.wins['2']), String(row.wins['3']), String(row.wins['4'])]
+          : [String(row.rank), row.team, formatPt(row.points), formatPt(row.stagePoints), formatPt(row.carry), row.penalty ? String(row.penalty) : '', formatPt(row.diff), signed(stage.name === '决赛' ? row.firstDiff : row.advDiff), `${row.games}/${stage.totalGames}`, String(row.wins['1']), String(row.wins['2']), String(row.wins['3']), String(row.wins['4'])],
       }))
       const dataUrl = drawBoard({
         kind: 'team',

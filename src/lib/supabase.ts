@@ -186,6 +186,7 @@ function makeQueryBuilder(table: string) {
         } else {
           const paths: Record<string, string> = {
             games: 'games',
+            penalties: 'penalties',
             announcements: 'announcements',
             unarranged_games: 'unarranged',
             teams: 'teams',
@@ -224,6 +225,7 @@ function makeQueryBuilder(table: string) {
         const row = Array.isArray(state.payload) ? state.payload[0] : state.payload
         const paths: Record<string, string> = {
           games: 'games',
+          penalties: 'penalties',
           announcements: 'announcements',
           unarranged_games: 'unarranged',
         }
@@ -243,7 +245,7 @@ function makeQueryBuilder(table: string) {
           })
           return { data: res.body.data ?? null, error: res.ok ? null : res.error }
         }
-        const paths: Record<string, string> = { games: 'games', announcements: 'announcements', unarranged_games: 'unarranged' }
+        const paths: Record<string, string> = { games: 'games', penalties: 'penalties', announcements: 'announcements', unarranged_games: 'unarranged' }
         const id = findEq('id')
         if (!id || !paths[t]) return { data: null, error: { message: `unsupported update: ${t}` } }
         const res = await apiRequest(`${paths[t]}/${encodeURIComponent(String(id))}`, {

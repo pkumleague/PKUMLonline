@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro'
 import StageTabs from '../components/StageTabs.astro'
+import PenaltyPanel from '../components/PenaltyPanel.astro'
 import FutureGames from '../components/FutureGames.astro'
 import GameResult from '../components/GameResult.astro'
 import MonthIndex from '../components/MonthIndex.astro'
@@ -18,7 +19,7 @@ const finishedMonths = finishedGroups.map((mg) => mg.month)
 <BaseLayout title="赛程与赛果">
   <h1>赛程与赛果</h1>
 
-  <StageTabs stages={[{ name: '赛程' }, { name: '赛果' }]} />
+  <StageTabs stages={[{ name: '赛程' }, { name: '赛果' }, { name: '判罚' }]} />
 
   <section id="stage-0" class="stage-panel active">
     {
@@ -52,6 +53,7 @@ const finishedMonths = finishedGroups.map((mg) => mg.month)
     }
   </section>
 
+  <section id="stage-2" class="stage-panel"><PenaltyPanel /></section>
   <button class="nav-toggle" aria-label="导引">☰</button>
   <style is:global>
     .unarranged-divider {

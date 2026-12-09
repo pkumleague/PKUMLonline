@@ -93,6 +93,7 @@ const active = 0
   <script>
     // 26-27 最新赛季行：从数据库拉已完结对局动态填充（与积分榜同源聚合）
     import { supabase } from '../lib/supabase'
+    import { loadPenalties } from '../lib/penaltiesClient'
     import { season, teams } from '../lib/data'
     import rosterRaw from '../../data/current_roster.json'
     import { mapDbGame } from '../lib/renderSchedule'
@@ -108,6 +109,8 @@ const active = 0
       if (rows.length === 0) return
       const { data } = await supabase.from('games').select('*').eq('status', 'finished')
       if (!data) return // 查询失败（无 Supabase 环境），保留静态占位
+      const penalties = await loadPenalties(season.season)
+      const penaltiesFor = (name: string) => penalties.filter((penalty) => penalty.stage === name)
       const games = (data as any[]).filter((g) => g.season === season.season).map(mapDbGame)
       const regGames = games.filter((g) => g.stage === '常规赛')
       const semiGames = games.filter((g) => g.stage === '半决赛')
@@ -118,15 +121,15 @@ const active = 0
       for (const g of games) for (const s of g.seats ?? []) if (s.name) played.add(s.name)
 
       const teamRank = new Map<string, number>()
-      if (regGames.length > 0) {
-        const tb = computeTeamBoard(aggregateTeamBoard(regGames, () => 0, teamNames), 6, teamNames)
+      if (regGames.length > 0 || penaltiesFor('常规赛').length > 0) {
+        const tb = computeTeamBoard(aggregateTeamBoard(regGames, () => 0, teamNames, penaltiesFor('常规赛')), 6, teamNames)
         tb.forEach((r) => teamRank.set(r.team, r.rank))
       }
-      const boardOf = (gs: typeof games) =>
-        computePlayerBoard(aggregatePlayerBoard(gs, undefined, rosterPairs), { teamOrder: teamNames })
-      const regBoard = boardOf(regGames)
-      const semiBoard = boardOf(semiGames)
-      const finalBoard = boardOf(finalGames)
+      const boardOf = (gs: typeof games, stage: string) =>
+        computePlayerBoard(aggregatePlayerBoard(gs, rosterPairs, penaltiesFor(stage)), { teamOrder: teamNames })
+      const regBoard = boardOf(regGames, '常规赛')
+      const semiBoard = boardOf(semiGames, '半决赛')
+      const finalBoard = boardOf(finalGames, '决赛')
       const byName = (board: ReturnType<typeof computePlayerBoard>, name: string) => board.find((r) => r.name === name)
 
       const fmtPt = (n: number | null | undefined) => (n == null ? '-' : formatPt(n))
@@ -144,13 +147,14 @@ const active = 0
           row.querySelector('[data-cur-avoid]')!.textContent = avoid
           row.querySelector('[data-cur-rank]')!.textContent = rank
         }
-        if (totalFinished === 0) {
+        if (totalFinished === 0 && penalties.length === 0) {
           // 本赛季一场未赛：各列显示短横线
           set('-', '-', '-', '-', '-', '-')
           return
         }
         const r = byName(regBoard, name)
-        if (!played.has(name) || !r || r.games === 0) {
+        const hasPenalty = penalties.some((penalty) => penalty.target_type === 'player' && penalty.player === name)
+        if ((!played.has(name) || !r || r.games === 0) && !hasPenalty) {
           // 尚未出赛：数据列显示短横线，仅保留队伍名次
           const teamRk = teamRank.get(row.dataset.team ?? '')
           set('-', '-', '-', '-', '-', teamRk != null ? String(teamRk) : '-')
@@ -159,11 +163,11 @@ const active = 0
         const semiR = byName(semiBoard, name)
         const finR = byName(finalBoard, name)
         set(
-          fmtPt(r.points),
-          semiGames.length > 0 && semiR && semiR.games > 0 ? fmtPt(semiR.points) : '-',
-          finalGames.length > 0 && finR && finR.games > 0 ? fmtPt(finR.points) : '-',
-          r.maxScore != null && r.maxScore !== 0 ? fmtScore(r.maxScore) : '-',
-          pct(r.avoidRate),
+          r && (r.games > 0 || r.penalty) ? fmtPt(r.points) : '-',
+          semiR && (semiR.games > 0 || semiR.penalty) ? fmtPt(semiR.points) : '-',
+          finR && (finR.games > 0 || finR.penalty) ? fmtPt(finR.points) : '-',
+          r?.maxScore != null && r.maxScore !== 0 ? fmtScore(r.maxScore) : '-',
+          pct(r?.avoidRate),
           String(teamRank.get(row.dataset.team ?? '') ?? '-'),
         )
       })

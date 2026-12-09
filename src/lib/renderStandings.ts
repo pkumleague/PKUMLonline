@@ -20,9 +20,9 @@ export function teamStyle(name: string, teams: TeamInfo[]): string {
 }
 
 const HEADERS: Record<string, string[]> = {
-  常规赛: ['顺位', '队伍', '积分', '素点', '差', '晋级线差', '场次', '1位', '2位', '3位', '4位'],
-  半决赛: ['顺位', '队伍', '积分', '半决赛积分', '持越', '差', '晋级线差', '场次', '1位', '2位', '3位', '4位'],
-  决赛: ['顺位', '队伍', '积分', '决赛积分', '持越', '差', '一位差', '场次', '1位', '2位', '3位', '4位'],
+  常规赛: ['顺位', '队伍', '积分', '素点', '判罚', '差', '晋级线差', '场次', '1位', '2位', '3位', '4位'],
+  半决赛: ['顺位', '队伍', '积分', '半决赛积分', '持越', '判罚', '差', '晋级线差', '场次', '1位', '2位', '3位', '4位'],
+  决赛: ['顺位', '队伍', '积分', '决赛积分', '持越', '判罚', '差', '一位差', '场次', '1位', '2位', '3位', '4位'],
 }
 
 function promoteRankOf(stage: string): number {
@@ -66,7 +66,7 @@ export function renderTeamTable(
     .map((h, i) => {
       const cls = [
         i >= header.length - 4 ? 'col-w' : '',
-        h === '差' || h === '晋级线差' || h === '一位差' ? 'col-diff' : '',
+        h === '判罚' || h === '差' || h === '晋级线差' || h === '一位差' ? 'col-diff' : '',
       ].filter(Boolean).join(' ')
       return `<th${cls ? ` class="${cls}"` : ''}>${h}</th>`
     })
@@ -84,6 +84,7 @@ export function renderTeamTable(
       if (stage !== '常规赛') cells.push(`<td class="num">${formatPt(r.stagePoints)}</td>`)
       if (stage !== '常规赛') cells.push(`<td class="num">${formatPt(r.carry)}</td>`)
       if (stage === '常规赛') cells.push(`<td class="num raw">${formatPt(r.stageRaw)}</td>`)
+      cells.push(`<td class="num col-diff penalty">${r.penalty ? String(r.penalty) : ''}</td>`)
       cells.push(`<td class="num col-diff">${fmt(r.diff)}</td>`)
       cells.push(
         stage === '决赛'

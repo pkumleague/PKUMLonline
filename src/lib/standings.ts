@@ -51,6 +51,7 @@ export interface ComputedTeamRow {
   carry: number
   stagePoints: number
   stageRaw: number
+  penalty?: number
   games: number
   wins: Wins
   diff: number | null
@@ -82,6 +83,7 @@ export function computeTeamBoard(rows: TeamBoardRow[], promoteRank: number, team
       carry: r.carry,
       stagePoints: r.stagePoints,
       stageRaw: r.stageRaw,
+      penalty: r.penalty ?? 0,
       games: gamesPlayed(r.wins),
       wins: r.wins,
       diff: prev == null ? null : round1(prev - r.points),

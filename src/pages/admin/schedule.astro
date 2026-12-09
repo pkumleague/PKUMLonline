@@ -2,6 +2,7 @@
 import BaseLayout from '../../layouts/BaseLayout.astro'
 import AdminShell from '../../components/admin/AdminShell.astro'
 import StageTabs from '../../components/StageTabs.astro'
+import PenaltyPanel from '../../components/PenaltyPanel.astro'
 ---
 <BaseLayout title="赛程管理">
   <AdminShell requireRole="admin" allowReferee>
@@ -36,7 +37,7 @@ import StageTabs from '../../components/StageTabs.astro'
     </form>
     <p id="arrange-hint" class="arrange-hint" style="display:none"></p>
     <p id="game-err" class="admin-err"></p>
-    <StageTabs stages={[{ name: '赛程' }, { name: '赛果' }]} />
+    <StageTabs stages={[{ name: '赛程' }, { name: '赛果' }, { name: '判罚' }]} />
     <section id="stage-0" class="stage-panel active">
       <div class="data-export-bar">
         <button type="button" id="schedule-export-toggle">导出数据</button>
@@ -88,6 +89,7 @@ import StageTabs from '../../components/StageTabs.astro'
         <tbody id="game-list-fin"></tbody>
       </table>
     </section>
+    <section id="stage-2" class="stage-panel"><PenaltyPanel editable /></section>
   </AdminShell>
   <style is:global>
     .unarranged-admin-head { display: flex; align-items: center; justify-content: space-between; margin: 24px 0 10px; }

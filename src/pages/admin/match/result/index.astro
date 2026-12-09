@@ -61,7 +61,6 @@ import AdminShell from '../../../../components/admin/AdminShell.astro'
     let ptInputs: HTMLInputElement[] = []
     let rpInputs: HTMLInputElement[] = []
     let rankSelects: HTMLSelectElement[] = []
-    let penInputs: HTMLInputElement[] = []
     // 阶段表行编辑引用
     let roundEdits: { order: number; roundLabelInput: HTMLInputElement; resultInput: HTMLInputElement; pointsInput: HTMLInputElement; poolInput: HTMLInputElement; deltaInputs: HTMLInputElement[] }[] = []
 
@@ -139,7 +138,6 @@ import AdminShell from '../../../../components/admin/AdminShell.astro'
       scoreInputs = []
       ptInputs = []
       rankSelects = []
-      penInputs = []
       roundEdits = []
 
       const scoreArr = [...finalScores]
@@ -153,7 +151,7 @@ import AdminShell from '../../../../components/admin/AdminShell.astro'
       table.className = 'res-table'
       const thead = el('thead')
       const htr = el('tr')
-      ;['座位', '队伍', '选手', '最终分数(可改)', '素点', '顺位点(可改)', 'pt(可改)', '位次(可改)', '判罚(可改)'].forEach((h) => htr.appendChild(el('th', '', h)))
+      ;['座位', '队伍', '选手', '最终分数(可改)', '素点', '顺位点(可改)', 'pt(可改)', '位次(可改)'].forEach((h) => htr.appendChild(el('th', '', h)))
       thead.appendChild(htr)
       table.appendChild(thead)
       const tbody = el('tbody')
@@ -254,14 +252,6 @@ import AdminShell from '../../../../components/admin/AdminShell.astro'
         rankSelects.push(rankSel)
         tdRank.appendChild(rankSel)
         tr.appendChild(tdRank)
-        const tdPen = el('td')
-        const penInput = document.createElement('input')
-        penInput.type = 'number'
-        penInput.step = '0.1'
-        penInput.value = String(fromSeats && s.penalty != null ? s.penalty : 0)
-        penInputs.push(penInput)
-        tdPen.appendChild(penInput)
-        tr.appendChild(tdPen)
         tbody.appendChild(tr)
       })
       table.appendChild(tbody)
@@ -432,11 +422,10 @@ import AdminShell from '../../../../components/admin/AdminShell.astro'
       // 2. 总表数据
       const scores = scoreInputs.map((x) => Number(x.value))
       const pts = ptInputs.map((x) => Number(x.value))
-      const pens = penInputs.map((x) => Number(x.value))
       const ranks = rankSelects.map((x) => Number(x.value))
       if (scores.some((x) => !Number.isInteger(x))) { showErr('最终分数须为整数'); return }
       if (scores.reduce((a, b) => a + b, 0) !== 100000) { showErr('最终分数合计须为 100000'); return }
-      if (pts.some((x) => !Number.isFinite(x)) || pens.some((x) => !Number.isFinite(x))) { showErr('pt 与判罚须为数字'); return }
+      if (pts.some((x) => !Number.isFinite(x))) { showErr('pt 须为数字'); return }
       // 弃置未完成草稿（比赛按已录小局结算）
       await supabase.from('rounds').delete().eq('game_id', gameId).is('win_type', null)
       const seats = (game.seats ?? []).map((s: any, i: number) => ({
@@ -446,7 +435,6 @@ import AdminShell from '../../../../components/admin/AdminShell.astro'
         rank: ranks[i],
         points: scores[i],
         pt: pts[i],
-        penalty: pens[i],
       }))
       btn.disabled = true
       btn.textContent = '提交中…'

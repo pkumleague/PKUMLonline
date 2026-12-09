@@ -36,9 +36,9 @@ function rankClass(rank: number): string {
 }
 
 const HEADERS: Record<string, string[]> = {
-  常规赛: ['顺位', '队伍', '积分', '素点', '差', '晋级线差', '场次', '1位', '2位', '3位', '4位'],
-  半决赛: ['顺位', '队伍', '积分', '半决赛积分', '持越', '差', '晋级线差', '场次', '1位', '2位', '3位', '4位'],
-  决赛: ['顺位', '队伍', '积分', '决赛积分', '持越', '差', '一位差', '场次', '1位', '2位', '3位', '4位'],
+  常规赛: ['顺位', '队伍', '积分', '素点', '判罚', '差', '晋级线差', '场次', '1位', '2位', '3位', '4位'],
+  半决赛: ['顺位', '队伍', '积分', '半决赛积分', '持越', '判罚', '差', '晋级线差', '场次', '1位', '2位', '3位', '4位'],
+  决赛: ['顺位', '队伍', '积分', '决赛积分', '持越', '判罚', '差', '一位差', '场次', '1位', '2位', '3位', '4位'],
 }
 const header = HEADERS[stage] ?? HEADERS['常规赛']
 ---
@@ -46,7 +46,7 @@ const header = HEADERS[stage] ?? HEADERS['常规赛']
   <table>
     <thead>
       <tr>
-        {header.map((h, i) => <th class:list={{ 'col-w': i >= header.length - 4, 'col-diff': h === '差' || h === '晋级线差' || h === '一位差' }}>{h}</th>)}
+        {header.map((h, i) => <th class:list={{ 'col-w': i >= header.length - 4, 'col-diff': h === '判罚' || h === '差' || h === '晋级线差' || h === '一位差' }}>{h}</th>)}
       </tr>
     </thead>
     <tbody>
@@ -67,6 +67,7 @@ const header = HEADERS[stage] ?? HEADERS['常规赛']
               {stage !== '常规赛' && <td class="num">{formatPt(r.stagePoints)}</td>}
               {stage !== '常规赛' && <td class="num">{formatPt(r.carry)}</td>}
               {stage === '常规赛' && <td class="num raw">{formatPt(r.stageRaw)}</td>}
+              <td class="num col-diff penalty">{r.penalty ? String(r.penalty) : ''}</td>
               <td class="num col-diff">{fmt(r.diff)}</td>
               {stage === '决赛'
                 ? <td class="num col-diff">{fmt(r.firstDiff)}</td>

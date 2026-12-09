@@ -6,6 +6,10 @@
 // @ts-nocheck - intentionally untyped: wrangler/esbuild strips types and D1
 // type declarations are not needed in the Astro tsconfig.
 
+import { validatePenalty } from '../../src/lib/penalties'
+import roster from '../../data/current_roster.json'
+import teams from '../../data/teams.json'
+
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
   'Cache-Control': 'no-store, no-cache, must-revalidate',
@@ -207,6 +211,33 @@ async function requireRole(env, request, roles, message = 'forbidden') {
   if (!auth) return { auth: null, response: error('未登录或会话已过期', 401) }
   if (!roles.includes(auth.profile.role)) return { auth, response: error(message, 403) }
   return { auth, response: null }
+}
+
+async function listPenalties(env) {
+  const rows = await allRows(env.DB.prepare('select id, season, stage, date, target_type, team, player, amount, reason from penalties order by date desc, created_at desc, id'))
+  return json({ data: rows })
+}
+
+async function savePenalty(env, request, id = null) {
+  const { auth, response } = await requireRole(env, request, id ? ['admin'] : ['admin', 'referee'])
+  if (response) return response
+  const body = await readBody(request)
+  const validation = validatePenalty(body)
+  if (validation) return error(validation)
+  if (!teams.teams.some((team) => team.name === body.team)) return error('队伍不存在')
+  if (body.target_type === 'player' && !roster.teams.some((team) => team.name === body.team && team.roster.includes(body.player))) return error('选手不属于该队伍')
+  const values = [body.season, body.stage, body.date, body.target_type, body.team, body.target_type === 'player' ? body.player : null, body.amount, body.reason.trim()]
+  if (id) {
+    const existing = await env.DB.prepare('select id from penalties where id = ?1').bind(id).first()
+    if (!existing) return error('判罚记录不存在', 404)
+    await env.DB.prepare("update penalties set season = ?1, stage = ?2, date = ?3, target_type = ?4, team = ?5, player = ?6, amount = ?7, reason = ?8, updated_by = ?9, updated_at = datetime('now') where id = ?10")
+      .bind(...values, auth.user.id, id).run()
+  } else {
+    id = crypto.randomUUID()
+    await env.DB.prepare('insert into penalties (season, stage, date, target_type, team, player, amount, reason, created_by, updated_by, id) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)')
+      .bind(...values, auth.user.id, auth.user.id, id).run()
+  }
+  return json({ data: { id } })
 }
 
 async function getGameRow(env, id) {
@@ -958,7 +989,6 @@ async function finishGame(env, request, gameId) {
       rank,
       points,
       pt: input.pt !== undefined ? Number(input.pt) : old.pt,
-      penalty: input.penalty !== undefined ? Number(input.penalty) : old.penalty ?? 0,
     }
   })
   if (sum !== 100000) return error(`points total must be 100000, got ${sum}`)
@@ -1004,6 +1034,10 @@ export async function onRequest(context) {
     if (parts[0] === 'announcements' && parts.length === 2 && method === 'GET') return getAnnouncement(env, parts[1])
     if (parts[0] === 'announcements' && parts.length === 2 && method === 'PUT') return updateAnnouncement(env, request, parts[1])
     if (parts[0] === 'announcements' && parts.length === 2 && method === 'DELETE') return deleteAnnouncement(env, request, parts[1])
+
+    if (parts[0] === 'penalties' && parts.length === 1 && method === 'GET') return listPenalties(env)
+    if (parts[0] === 'penalties' && parts.length === 1 && method === 'POST') return savePenalty(env, request)
+    if (parts[0] === 'penalties' && parts.length === 2 && method === 'PUT') return savePenalty(env, request, parts[1])
 
     // schedule draft
     if (parts[0] === 'schedule-draft' && parts.length === 1 && method === 'GET') return getScheduleDraft(env, request)

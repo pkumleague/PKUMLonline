@@ -118,8 +118,7 @@ import BaseLayout from '../../layouts/BaseLayout.astro'
       const ptOf = (s: any, i: number) => {
         const finalScores = seats.map((x: any, j: number) => x.points ?? rep.current.scores[j])
         const auto = Math.round((rawScoreOf(finalScores[i]) + rankPointsForScores(finalScores)[i]) * 10) / 10
-        const pen = s.penalty ?? 0
-        return Math.round((Number(s.pt ?? auto) + pen) * 10) / 10
+        return Math.round(Number(s.pt ?? auto) * 10) / 10
       }
       const row = (label: string, fn: (s: any, i: number) => string, styleFn?: (td: HTMLElement, s: any) => void) => {
         const tr = el('tr')
@@ -140,16 +139,6 @@ import BaseLayout from '../../layouts/BaseLayout.astro'
       }
       row('分数', (s: any, i: number) => String(finalScoreOf(s, i)))
       row('顺位', (s: any) => (s.rank ? s.rank + '位' : '-'))
-      row(
-        '判罚',
-        (s: any) => (s.penalty ? String(s.penalty) : '-'),
-        (td, s) => {
-          if (s.penalty) {
-            td.style.color = '#b91c1c'
-            td.style.fontWeight = 'bold'
-          }
-        },
-      )
       row('pt', (s: any, i: number) => String(ptOf(s, i)))
       stats.appendChild(table)
       root.appendChild(stats)

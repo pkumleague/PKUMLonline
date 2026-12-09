@@ -4,6 +4,9 @@ import {
   rawScoreOf, rankPointsForScores, competitionRanks, seatGamePoints,
 } from './aggregate'
 import type { Game } from './types'
+import type { Penalty } from './penalties'
+
+const playerPenalty = (team: string, player: string, amount: number): Penalty => ({ id: player, season: '26-27', stage: '常规赛', date: '2026-09-01', target_type: 'player', team, player, amount, reason: '测试判罚' })
 
 const finishedGame = (overrides: Partial<Game> = {}): Game => ({
   stage: '常规赛',
@@ -136,19 +139,20 @@ describe('aggregateTeamBoard', () => {
   it('判罚计入个人与队伍积分，不计入素点；位次统计用存储 rank', () => {
     const g: Game = finishedGame({
       seats: [
-        { seat: '东', team: '格斗', name: '忆水', rank: 1, points: 42000, pt: 62, penalty: -20 },
+        { seat: '东', team: '格斗', name: '忆水', rank: 1, points: 42000, pt: 62 },
         { seat: '南', team: '海盗', name: 'Art3mis', rank: 2, points: 21000, pt: 1 },
         { seat: '西', team: '樱花', name: '炸洋芋', rank: 3, points: -5000, pt: -45 },
-        { seat: '北', team: '火山', name: '桃之11', rank: 4, points: -28000, pt: -88, penalty: -5 },
+        { seat: '北', team: '火山', name: '桃之11', rank: 4, points: -28000, pt: -88 },
       ],
     })
-    const board = aggregateTeamBoard([g])
+    const penalties = [playerPenalty('格斗', '忆水', -20), playerPenalty('火山', '桃之11', -5)]
+    const board = aggregateTeamBoard([g], undefined, undefined, penalties)
     const by = new Map(board.map((r) => [r.team, r]))
     // 队伍积分含判罚：格斗 62 + (-20) = 42；素点不含判罚
     expect(by.get('格斗')?.stagePoints).toBe(42)
     expect(by.get('格斗')?.stageRaw).toBe(17)
     expect(by.get('火山')?.stagePoints).toBe(-93)
-    const pb = aggregatePlayerBoard([g])
+    const pb = aggregatePlayerBoard([g], undefined, penalties)
     const 忆水 = pb.find((r) => r.name === '忆水')!
     expect(忆水.points).toBe(42)
     expect(忆水.rawPoints).toBe(17)
@@ -211,7 +215,7 @@ describe('aggregatePlayerBoard', () => {
     expect(board.find((r) => r.name === '忆水')).toMatchObject({ points: 124, rawPoints: 34, wins: { '1': 2 }, maxScore: 42000 })
   })
   it('penalty 计入个人积分（负值扣分）', () => {
-    const board = aggregatePlayerBoard([finishedGame()], (name) => (name === '忆水' ? -20 : 0))
+    const board = aggregatePlayerBoard([finishedGame()], undefined, [playerPenalty('格斗', '忆水', -20)])
     expect(board.find((r) => r.name === '忆水')?.points).toBe(42)
     expect(board.find((r) => r.name === '忆水')?.penalty).toBe(-20)
   })
@@ -225,7 +229,7 @@ describe('aggregatePlayerBoard', () => {
       { team: '海盗', name: 'Art3mis' },
       { team: '凤凰', name: '玖夜' },
     ]
-    const board = aggregatePlayerBoard([finishedGame()], undefined, roster)
+    const board = aggregatePlayerBoard([finishedGame()], roster)
     const by = new Map(board.map((r) => [r.name, r]))
     // 参赛 4 人 + 种子独有 2 人 = 6
     expect(board).toHaveLength(6)

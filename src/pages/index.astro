@@ -75,6 +75,7 @@ const base = import.meta.env.BASE_URL
   </div>
   <script>
     import { supabase } from '../lib/supabase'
+    import { loadPenalties } from '../lib/penaltiesClient'
     import { season, teams } from '../lib/data'
     import { compareUpcoming, compareFinished } from '../lib/schedule'
     import { mapDbGame, splitGames } from '../lib/renderSchedule'
@@ -152,13 +153,14 @@ const base = import.meta.env.BASE_URL
     // 首页队伍榜（DB 现算 26-27 常规赛，静态回退由 SSR 承担）
     ;(async () => {
       const { data: fin, error: finErr } = await supabase.from('games').select('*').eq('status', 'finished')
-      if (finErr || !fin || fin.length === 0) return
+      if (finErr || !fin) return
+      const penalties = (await loadPenalties(season.season)).filter((penalty) => penalty.stage === '常规赛')
       const finished = (fin as any[]).filter((g) => g.season === season.season).map(mapDbGame)
       const regGames = finished.filter((g) => g.stage === '常规赛')
-      if (regGames.length === 0) return
+      if (regGames.length === 0 && penalties.length === 0) return
       const stage = season.stages.find((s) => s.name === '常规赛')
       const board = computeTeamBoard(
-        aggregateTeamBoard(regGames, undefined, teamNames),
+        aggregateTeamBoard(regGames, undefined, teamNames, penalties),
         stage?.promoteRank ?? 6,
         teamNames,
       )
