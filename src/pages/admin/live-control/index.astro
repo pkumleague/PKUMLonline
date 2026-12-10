@@ -782,6 +782,11 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
       const wrap = el('div')
       wrap.appendChild(el('h2', '', '逐局录入'))
 
+      wrap.appendChild(renderSeatPicker('立直', form.riichi, (i) => {
+        form.riichi[i] = !form.riichi[i]
+        publishToOverlay()
+      }))
+
       const typeRow = el('div', 'live-row')
       ;(['ron', 'tsumo', 'draw'] as const).forEach((type) => {
         const label = document.createElement('label')
@@ -806,11 +811,6 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
           saveDraftState()
         }))
       }
-
-      wrap.appendChild(renderSeatPicker('立直', form.riichi, (i) => {
-        form.riichi[i] = !form.riichi[i]
-        publishToOverlay()
-      }))
 
       if (form.winType === 'ron' || form.winType === 'tsumo') wrap.appendChild(renderPointsPicker())
 
