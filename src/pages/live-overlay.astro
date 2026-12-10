@@ -224,6 +224,7 @@ const base = import.meta.env.BASE_URL
           currentOrder,
         })
         if (nextText === lastText) {
+          syncRiichi(state)
           syncTeamPoints(state, seats)
           return
         }
@@ -264,7 +265,14 @@ const base = import.meta.env.BASE_URL
             setDisplayedDealer(dealer)
           }, 6000)
         }
+        syncRiichi(state)
         syncTeamPoints(state, seats)
+      }
+
+      function syncRiichi(state) {
+        ;[...board.querySelectorAll('.player-lower')].forEach((card, i) => {
+          card.querySelector('.waits')?.classList.toggle('is-riichi', Boolean(state.currentRiichi?.[i]))
+        })
       }
 
       function syncTeamPoints(state, seats) {
@@ -283,7 +291,7 @@ const base = import.meta.env.BASE_URL
           cards.forEach((card, i) => {
             const standing = standings.find((row) => row.team === seats[i]?.team)
             const label = card.querySelector('.team-score')
-            const text = standing ? `${formatPt(standing.points)}\u00a0\u00a0${standing.rank}位` : '—'
+            const text = standing ? `${formatPt(standing.points)}pt\u00a0\u00a0${standing.rank}位` : '—'
             if (label && label.textContent !== text) label.textContent = text
             card.classList.toggle('team-points-mode', show)
           })
@@ -1383,8 +1391,10 @@ const base = import.meta.env.BASE_URL
         inset: 0;
         z-index: -1;
         content: "";
-        background: linear-gradient(90deg, rgb(0 0 0 / 0%), rgb(0 0 0 / 40%));
+        background: linear-gradient(90deg, rgb(var(--waits-rgb, 0 0 0) / 0%), rgb(var(--waits-rgb, 0 0 0) / 40%));
       }
+
+      .waits.is-riichi { --waits-rgb: 96 0 0; }
 
       .tile {
         width: 30px;

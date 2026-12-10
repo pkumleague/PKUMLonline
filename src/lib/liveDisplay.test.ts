@@ -101,7 +101,7 @@ describe('队伍积分显示', () => {
     expect(cards[0].classList.contains('team-points-mode')).toBe(false)
     expect(cards[0].classList.contains('team-points-exit')).toBe(true)
     vi.advanceTimersByTime(500)
-    expect(labels[1].textContent).toBe('24.0\u00a0\u00a02位')
+    expect(labels[1].textContent).toBe('24.0pt\u00a0\u00a02位')
     expect(cards[0].classList.contains('team-points-mode')).toBe(true)
     vi.advanceTimersByTime(500)
     const run = context.teamPointsRun
@@ -145,12 +145,25 @@ describe('队伍积分显示', () => {
       maybePlaySummary: vi.fn(), dealerSeat: () => 1,
       playerCardKey: (seat: { team: string }) => seat.team,
       lastText: JSON.stringify({ scores, seats: ['海盗'], dealer: 1, round, waits: state.currentWaits, dora: [], currentOrder: 2 }),
-      animationTargetScores: scores, cancelScoreAnimation, cancelTopTransition, syncTeamPoints,
+      animationTargetScores: scores, cancelScoreAnimation, cancelTopTransition, syncTeamPoints, syncRiichi: vi.fn(),
     })
     vm.runInContext(overlayFunction('render'), context)
     vm.runInContext('render()', context)
     expect(syncTeamPoints).toHaveBeenCalledOnce()
     expect(cancelScoreAnimation).not.toHaveBeenCalled()
     expect(cancelTopTransition).not.toHaveBeenCalled()
+  })
+
+  it('立直标记仅更新对应听牌框样式，取消或下一局时恢复', () => {
+    const waits = Array.from({ length: 4 }, () => ({ classList: classes() }))
+    const cards = waits.map((wait) => ({ querySelector: () => wait }))
+    const context = vm.createContext({ board: { querySelectorAll: () => cards } })
+    vm.runInContext(overlayFunction('syncRiichi'), context)
+    vm.runInContext('syncRiichi({currentRiichi:[true,false,true,false]})', context)
+    expect(waits.map((wait) => wait.classList.contains('is-riichi'))).toEqual([true, false, true, false])
+    vm.runInContext('syncRiichi({currentRiichi:[false,false,true,false]})', context)
+    expect(waits[0].classList.contains('is-riichi')).toBe(false)
+    vm.runInContext('syncRiichi({currentRiichi:[false,false,false,false]})', context)
+    expect(waits.some((wait) => wait.classList.contains('is-riichi'))).toBe(false)
   })
 })

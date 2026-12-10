@@ -801,32 +801,16 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
       } else if (form.winType === 'tsumo') {
         wrap.appendChild(renderSeatPicker('自摸', form.winner, (i) => { form.winner = i; render() }))
       } else if (form.winType === 'draw') {
-        const row = el('div', 'live-row')
-        row.appendChild(el('strong', '', '流局听牌'))
-        for (let i = 0; i < 4; i++) {
-          const label = document.createElement('label')
-          const cb = document.createElement('input')
-          cb.type = 'checkbox'
-          cb.checked = form.tenpai[i]
-          cb.addEventListener('change', () => { form.tenpai[i] = cb.checked; saveDraftState() })
-          label.append(cb, document.createTextNode(game.seats?.[i]?.seat ?? seatLabel(i)))
-          row.appendChild(label)
-        }
-        wrap.appendChild(row)
+        wrap.appendChild(renderSeatPicker('流局听牌', form.tenpai, (i) => {
+          form.tenpai[i] = !form.tenpai[i]
+          saveDraftState()
+        }))
       }
 
-      const riichiRow = el('div', 'live-row')
-      riichiRow.appendChild(el('strong', '', '立直'))
-      for (let i = 0; i < 4; i++) {
-        const label = document.createElement('label')
-        const cb = document.createElement('input')
-        cb.type = 'checkbox'
-        cb.checked = form.riichi[i]
-        cb.addEventListener('change', () => { form.riichi[i] = cb.checked; saveDraftState() })
-        label.append(cb, document.createTextNode(game.seats?.[i]?.seat ?? seatLabel(i)))
-        riichiRow.appendChild(label)
-      }
-      wrap.appendChild(riichiRow)
+      wrap.appendChild(renderSeatPicker('立直', form.riichi, (i) => {
+        form.riichi[i] = !form.riichi[i]
+        publishToOverlay()
+      }))
 
       if (form.winType === 'ron' || form.winType === 'tsumo') wrap.appendChild(renderPointsPicker())
 
@@ -857,16 +841,24 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
       return wrap
     }
 
-    function renderSeatPicker(title: string, selected: number | null, onPick: (i: number) => void): HTMLElement {
+    function renderSeatPicker(title: string, selected: number | null | boolean[], onPick: (i: number) => void): HTMLElement {
       const wrap = el('div', 'live-row')
       wrap.appendChild(el('strong', '', title))
       const picks = el('div', 'seat-pick')
       for (let i = 0; i < 4; i++) {
         const seat = game.seats?.[i]
-        const btn = el('button', selected === i ? 'sel' : '')
+        const isSelected = () => Array.isArray(selected) ? selected[i] : selected === i
+        const btn = el('button', isSelected() ? 'sel' : '')
         btn.type = 'button'
+        btn.setAttribute('aria-pressed', String(isSelected()))
         btn.innerHTML = `<span class="seat-name">${seat?.seat ?? seatLabel(i)} ${seat?.player ?? ''}</span><span class="seat-team">${seat?.team ?? ''}</span>`
-        btn.addEventListener('click', () => onPick(i))
+        btn.addEventListener('click', () => {
+          onPick(i)
+          if (Array.isArray(selected)) {
+            btn.classList.toggle('sel', selected[i])
+            btn.setAttribute('aria-pressed', String(selected[i]))
+          }
+        })
         picks.appendChild(btn)
       }
       wrap.appendChild(picks)
