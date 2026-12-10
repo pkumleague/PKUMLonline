@@ -1309,9 +1309,11 @@ const base = import.meta.env.BASE_URL
       .player-lower.team-points-mode .team-score { display: block; }
       .player-lower.team-points-mode .score { display: none; }
       .player-lower.team-points-mode .player { visibility: hidden; }
-      .player-lower.team-points-exit .score-plate,
+      .player-lower.team-points-exit .score,
+      .player-lower.team-points-exit .team-score,
       .player-lower.team-points-exit .player { animation: delta-exit 500ms ease-in forwards; }
-      .player-lower.team-points-enter .score-plate,
+      .player-lower.team-points-enter .score,
+      .player-lower.team-points-enter .team-score,
       .player-lower.team-points-enter .player { animation: delta-enter 500ms ease-out forwards; }
 
       .tile-row {
