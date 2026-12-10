@@ -36,24 +36,9 @@ import AdminShell from '../../components/admin/AdminShell.astro'
   </style>
   <script>
     import { supabase } from '../../lib/supabase'
-    import { loadPenalties } from '../../lib/penaltiesClient'
+    import { loadStandings } from '../../lib/standingsClient'
     import { season, teams } from '../../lib/data'
-    import rosterRaw from '../../../data/current_roster.json'
-    import { mapDbGame } from '../../lib/renderSchedule'
-    import { aggregatePlayerBoard } from '../../lib/aggregate'
-    import { computePlayerBoard, formatPct, formatPt, formatScore } from '../../lib/standings'
-    import { stageTeamBoard } from '../../lib/teamStandings'
-    import { activeStageFromGames, standingsAsOf } from '../../lib/renderStandings'
-
-    const teamNames = teams.teams.map((team) => team.name)
-    const rosterIndex = new Map<string, number>()
-    const rosterPairs: { team: string; name: string }[] = []
-    for (const team of rosterRaw.teams ?? []) {
-      team.roster.forEach((name, index) => {
-        rosterIndex.set(name, index)
-        rosterPairs.push({ team: team.name, name })
-      })
-    }
+    import { formatPct, formatPt, formatScore } from '../../lib/standings'
 
     const exportStatus = document.getElementById('export-status')!
     const exportPreview = document.getElementById('export-preview') as HTMLImageElement
@@ -208,22 +193,10 @@ import AdminShell from '../../components/admin/AdminShell.astro'
     }
 
     async function currentBoards() {
-      const { data, error } = await supabase.from('games').select('*').eq('status', 'finished')
-      if (error) throw error
-      const penalties = await loadPenalties(season.season)
-      const penaltiesFor = (name: string) => penalties.filter((penalty) => penalty.stage === name)
-      const games = (data ?? []).filter((game: any) => game.season === season.season).map(mapDbGame)
-      const stageNames = season.stages.map((stage) => stage.name)
-      const stageName = activeStageFromGames([...games, ...penalties], stageNames) ?? stageNames[0]
+      const snapshot = await loadStandings(season.season)
+      const stageName = snapshot.activeStage
       const stage = season.stages.find((item) => item.name === stageName)!
-      const byStage = (name: string) => games.filter((game) => game.stage === name)
-      const stageGames = byStage(stageName)
-      const teamRows = stageTeamBoard(games, penalties, stageName)
-      const playerRows = computePlayerBoard(
-        aggregatePlayerBoard(stageGames, stageName === '常规赛' ? rosterPairs : undefined, penaltiesFor(stageName)),
-        { teamOrder: teamNames, rosterIndex },
-      )
-      return { stage, stageGames, teamRows, playerRows }
+      return { stage, ...snapshot.stages.find((item) => item.name === stageName)! }
     }
 
     function showImage(dataUrl: string, filename: string) {
@@ -236,7 +209,7 @@ import AdminShell from '../../components/admin/AdminShell.astro'
 
     async function exportTeamBoard() {
       exportStatus.textContent = '正在生成队伍积分表…'
-      const { stage, stageGames, teamRows } = await currentBoards()
+      const { stage, asOf, teamRows } = await currentBoards()
       const regular = stage.name === '常规赛'
       const headers = regular
         ? ['顺位', '队伍', '积分', '素点', '判罚', '差', '晋级线差', '场次', '1位', '2位', '3位', '4位']
@@ -254,7 +227,7 @@ import AdminShell from '../../components/admin/AdminShell.astro'
         kind: 'team',
         stage: stage.name,
         title: `PKU M.LEAGUE ${season.season}${stage.name} 团队成绩顺位表`,
-        subtitle: standingsAsOf(stageGames) ?? '暂无已完赛半庄',
+        subtitle: asOf ?? '暂无已完赛半庄',
         headers,
         widths,
         rows,
@@ -265,7 +238,7 @@ import AdminShell from '../../components/admin/AdminShell.astro'
 
     async function exportPlayerBoard() {
       exportStatus.textContent = '正在生成选手积分表…'
-      const { stage, stageGames, playerRows } = await currentBoards()
+      const { stage, asOf, playerRows } = await currentBoards()
       const headers = ['顺位', '所属', '选手名', '积分', '素点', '判罚', '场次', '平均顺位', '1位', '2位', '3位', '4位', '一位率', '连对率', '避四率', '最高分']
       const widths = [50, 72, 90, 87, 65, 55, 50, 65, 45, 45, 45, 45, 70, 70, 70, 76]
       const rows = playerRows.map((row) => ({
@@ -275,7 +248,7 @@ import AdminShell from '../../components/admin/AdminShell.astro'
       const dataUrl = drawBoard({
         kind: 'player',
         title: `PKU M.LEAGUE ${season.season}${stage.name} 个人成绩顺位表`,
-        subtitle: standingsAsOf(stageGames) ?? '暂无已完赛半庄',
+        subtitle: asOf ?? '暂无已完赛半庄',
         headers,
         widths,
         rows,

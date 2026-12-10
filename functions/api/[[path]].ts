@@ -9,6 +9,8 @@
 import { validatePenalty } from '../../src/lib/penalties'
 import roster from '../../data/current_roster.json'
 import teams from '../../data/teams.json'
+import { commitStandings, readStandings } from '../../src/lib/serverStandings'
+import { standingsSeason } from '../../src/lib/standingsSnapshot'
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -230,12 +232,12 @@ async function savePenalty(env, request, id = null) {
   if (id) {
     const existing = await env.DB.prepare('select id from penalties where id = ?1').bind(id).first()
     if (!existing) return error('判罚记录不存在', 404)
-    await env.DB.prepare("update penalties set season = ?1, stage = ?2, date = ?3, target_type = ?4, team = ?5, player = ?6, amount = ?7, reason = ?8, updated_by = ?9, updated_at = datetime('now') where id = ?10")
-      .bind(...values, auth.user.id, id).run()
+    await commitStandings(env.DB, [env.DB.prepare("update penalties set season = ?1, stage = ?2, date = ?3, target_type = ?4, team = ?5, player = ?6, amount = ?7, reason = ?8, updated_by = ?9, updated_at = datetime('now') where id = ?10")
+      .bind(...values, auth.user.id, id)], { penaltyId: id, penalty: { ...body, id } })
   } else {
     id = crypto.randomUUID()
-    await env.DB.prepare('insert into penalties (season, stage, date, target_type, team, player, amount, reason, created_by, updated_by, id) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)')
-      .bind(...values, auth.user.id, auth.user.id, id).run()
+    await commitStandings(env.DB, [env.DB.prepare('insert into penalties (season, stage, date, target_type, team, player, amount, reason, created_by, updated_by, id) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)')
+      .bind(...values, auth.user.id, auth.user.id, id)], { penaltyId: id, penalty: { ...body, id } })
   }
   return json({ data: { id } })
 }
@@ -538,12 +540,12 @@ async function updateGame(env, request, id) {
   const round = body.round !== undefined ? (body.round == null || body.round === '' ? null : String(body.round)) : existing.round
   const liveStatus = body.live_status !== undefined ? (body.live_status == null || body.live_status === '' ? null : String(body.live_status)) : existing.live_status
   const seats = body.seats !== undefined ? (Array.isArray(body.seats) ? toJson(body.seats) : existing.seats) : existing.seats
-  await env.DB.prepare(
+  const statement = env.DB.prepare(
     `update games set season = ?1, stage = ?2, date = ?3, time = ?4, round = ?5,
      live_status = ?6, seats = ?7 where id = ?8`,
   )
     .bind(season, stage, date, time, round, liveStatus, seats, id)
-    .run()
+  await commitStandings(env.DB, [statement], { gameId: id, game: { season, stage, date, time, round, live_status: liveStatus, seats } })
   return json({ ok: true })
 }
 
@@ -551,11 +553,12 @@ async function deleteGame(env, request, id) {
   const { response } = await requireRole(env, request, ['admin'], '仅管理员可管理赛程')
   if (response) return response
   // Explicitly delete child rounds first (do not rely on SQLite FK cascade).
-  await env.DB.batch([
+  const statements = [
     env.DB.prepare('delete from live_states where game_id = ?1').bind(id),
     env.DB.prepare('delete from rounds where game_id = ?1').bind(id),
     env.DB.prepare('delete from games where id = ?1').bind(id),
-  ])
+  ]
+  await commitStandings(env.DB, statements, { gameId: id })
   return json({ ok: true })
 }
 
@@ -690,6 +693,7 @@ async function publishScheduleDraft(env, request) {
   const draftGames = new Map(draft.games.map((game) => [game.id, game]))
   const liveGames = new Map(live.games.map((game) => [game.id, game]))
   const statements = []
+  const standingsChanges = []
 
   for (const [id, game] of draftGames) {
     const base = baseGames.get(id)
@@ -705,6 +709,8 @@ async function publishScheduleDraft(env, request) {
     }
     if (!base || !liveGame || !scheduleFieldsChanged(base, game)) continue
     const seats = sameJson(base.seats, game.seats) ? liveGame.seats : game.seats
+    standingsChanges.push({ id, patch: { season: game.season, stage: game.stage, date: game.date,
+      time: game.time ?? null, round: game.round ?? null, live_status: game.live_status ?? null, seats } })
     statements.push(
       env.DB.prepare(
         `update games set season = ?1, stage = ?2, date = ?3, time = ?4, round = ?5,
@@ -718,6 +724,7 @@ async function publishScheduleDraft(env, request) {
     const liveGame = liveGames.get(id)
     if (!liveGame) continue
     if (liveGame.status !== base.status) return error('有赛果已实时更新，请刷新赛程草稿后再发布', 409)
+    standingsChanges.push({ id })
     statements.push(
       env.DB.prepare('delete from live_states where game_id = ?1').bind(id),
       env.DB.prepare('delete from rounds where game_id = ?1').bind(id),
@@ -733,7 +740,7 @@ async function publishScheduleDraft(env, request) {
     )
   }
   statements.push(env.DB.prepare('delete from schedule_draft_state where id = 1'))
-  await env.DB.batch(statements)
+  await commitStandings(env.DB, statements, { games: standingsChanges })
   return json({ ok: true })
 }
 
@@ -918,9 +925,8 @@ async function fillPlayers(env, request, gameId) {
     }
     return { ...old, player: input.player ?? null }
   })
-  await env.DB.prepare('update games set seats = ?1 where id = ?2')
-    .bind(toJson(newSeats), gameId)
-    .run()
+  await commitStandings(env.DB, [env.DB.prepare('update games set seats = ?1 where id = ?2')
+    .bind(toJson(newSeats), gameId)], { gameId, game: { seats: toJson(newSeats) } })
   return json({ data: newSeats })
 }
 
@@ -944,9 +950,8 @@ async function assignPlayer(env, request, gameId) {
   }
   if (idx < 0) return error('no assignable seat')
   const newSeats = seats.map((s, i) => (i === idx ? { ...s, player } : s))
-  await env.DB.prepare('update games set seats = ?1 where id = ?2')
-    .bind(toJson(newSeats), gameId)
-    .run()
+  await commitStandings(env.DB, [env.DB.prepare('update games set seats = ?1 where id = ?2')
+    .bind(toJson(newSeats), gameId)], { gameId, game: { seats: toJson(newSeats) } })
   return json({ data: newSeats })
 }
 
@@ -994,12 +999,12 @@ async function finishGame(env, request, gameId) {
   if (sum !== 100000) return error(`points total must be 100000, got ${sum}`)
   if (ranks.some((r) => r < 1 || r > 4)) return error('rank out of range')
 
-  await env.DB.batch([
+  await commitStandings(env.DB, [
     env.DB.prepare("update games set seats = ?1, status = 'finished' where id = ?2")
       .bind(toJson(newSeats), gameId),
     env.DB.prepare('delete from live_states where game_id = ?1').bind(gameId),
     env.DB.prepare('delete from live_source_acks where game_id = ?1').bind(gameId),
-  ])
+  ], { gameId, game: { seats: toJson(newSeats), status: 'finished' } })
   return json({ data: newSeats })
 }
 
@@ -1008,7 +1013,7 @@ async function unfinishGame(env, request, gameId) {
   if (response) return response
   const game = await getGameRow(env, gameId)
   if (!game) return error('game not found', 404)
-  await env.DB.prepare("update games set status = 'upcoming' where id = ?1").bind(gameId).run()
+  await commitStandings(env.DB, [env.DB.prepare("update games set status = 'upcoming' where id = ?1").bind(gameId)], { gameId })
   return json({ ok: true })
 }
 
@@ -1023,6 +1028,10 @@ export async function onRequest(context) {
   const method = request.method.toUpperCase()
 
   try {
+    if (parts[0] === 'standings' && parts.length === 1 && method === 'GET') {
+      if (url.searchParams.get('season') !== standingsSeason) return error('暂仅提供当前赛季积分榜', 400)
+      return json({ data: await readStandings(env.DB) })
+    }
     // auth
     if (parts[0] === 'auth' && method === 'POST' && parts[1] === 'login') return handleAuthLogin(env, request)
     if (parts[0] === 'auth' && method === 'POST' && parts[1] === 'logout') return handleAuthLogout(env, request)
@@ -1036,13 +1045,13 @@ export async function onRequest(context) {
     if (parts[0] === 'announcements' && parts.length === 2 && method === 'DELETE') return deleteAnnouncement(env, request, parts[1])
 
     if (parts[0] === 'penalties' && parts.length === 1 && method === 'GET') return listPenalties(env)
-    if (parts[0] === 'penalties' && parts.length === 1 && method === 'POST') return savePenalty(env, request)
-    if (parts[0] === 'penalties' && parts.length === 2 && method === 'PUT') return savePenalty(env, request, parts[1])
+    if (parts[0] === 'penalties' && parts.length === 1 && method === 'POST') return await savePenalty(env, request)
+    if (parts[0] === 'penalties' && parts.length === 2 && method === 'PUT') return await savePenalty(env, request, parts[1])
 
     // schedule draft
     if (parts[0] === 'schedule-draft' && parts.length === 1 && method === 'GET') return getScheduleDraft(env, request)
     if (parts[0] === 'schedule-draft' && parts.length === 1 && method === 'PUT') return saveScheduleDraft(env, request)
-    if (parts[0] === 'schedule-draft' && parts[1] === 'publish' && method === 'POST') return publishScheduleDraft(env, request)
+    if (parts[0] === 'schedule-draft' && parts[1] === 'publish' && method === 'POST') return await publishScheduleDraft(env, request)
     if (parts[0] === 'schedule-draft' && parts[1] === 'discard' && method === 'POST') return discardScheduleDraft(env, request)
 
     // unarranged
@@ -1063,8 +1072,8 @@ export async function onRequest(context) {
     if (parts[0] === 'games' && parts.length === 1 && method === 'GET') return listGames(env)
     if (parts[0] === 'games' && parts.length === 1 && method === 'POST') return createGame(env, request)
     if (parts[0] === 'games' && parts.length === 2 && method === 'GET') return getGame(env, parts[1])
-    if (parts[0] === 'games' && parts.length === 2 && method === 'PUT') return updateGame(env, request, parts[1])
-    if (parts[0] === 'games' && parts.length === 2 && method === 'DELETE') return deleteGame(env, request, parts[1])
+    if (parts[0] === 'games' && parts.length === 2 && method === 'PUT') return await updateGame(env, request, parts[1])
+    if (parts[0] === 'games' && parts.length === 2 && method === 'DELETE') return await deleteGame(env, request, parts[1])
 
     // game-scoped rounds and match actions
     if (parts[0] === 'games' && parts.length === 3) {
@@ -1082,10 +1091,10 @@ export async function onRequest(context) {
         if (method === 'PUT') return upsertRound(env, request, gameId)
         if (method === 'DELETE') return deleteRounds(env, request, gameId)
       }
-      if (parts[2] === 'fill-players' && method === 'POST') return fillPlayers(env, request, gameId)
-      if (parts[2] === 'assign' && method === 'POST') return assignPlayer(env, request, gameId)
-      if (parts[2] === 'finish' && method === 'POST') return finishGame(env, request, gameId)
-      if (parts[2] === 'unfinish' && method === 'POST') return unfinishGame(env, request, gameId)
+      if (parts[2] === 'fill-players' && method === 'POST') return await fillPlayers(env, request, gameId)
+      if (parts[2] === 'assign' && method === 'POST') return await assignPlayer(env, request, gameId)
+      if (parts[2] === 'finish' && method === 'POST') return await finishGame(env, request, gameId)
+      if (parts[2] === 'unfinish' && method === 'POST') return await unfinishGame(env, request, gameId)
     }
 
     // round by id

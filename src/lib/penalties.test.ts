@@ -7,6 +7,7 @@ import { aggregatePlayerBoard, aggregateTeamBoard, carryFrom, stageTeamTotals } 
 import { renderTeamTable } from './renderStandings'
 import { computeTeamBoard } from './standings'
 import type { Penalty } from './penalties'
+import { testD1 } from './testing/d1'
 
 const record: Penalty = { id: 'p1', season: '26-27', stage: '常规赛', date: '2026-12-09', target_type: 'team', team: '海盗', player: null, amount: -10, reason: '迟到' }
 const databases: DatabaseSync[] = []
@@ -15,20 +16,10 @@ afterEach(() => { databases.splice(0).forEach((db) => db.close()) })
 function api(role: string | null) {
   const db = new DatabaseSync(':memory:')
   databases.push(db)
-  db.exec(readFileSync(new URL('../../migrations/0005_penalties.sql', import.meta.url), 'utf8'))
-  const env = { DB: { prepare(sql: string) {
-    let values: any[] = []
-    const statement = {
-      bind(...args: any[]) { values = args; return statement },
-      async first() {
-        if (sql.includes('join profiles')) return role ? { id: 'tester', role, email: 'test@example.com' } : null
-        return db.prepare(sql).get(...values) ?? null
-      },
-      async all() { return { results: db.prepare(sql).all(...values) } },
-      async run() { return db.prepare(sql).run(...values) },
-    }
-    return statement
-  } } }
+  for (const migration of ['0001_init', '0005_penalties', '0006_standings_snapshots']) {
+    db.exec(readFileSync(new URL(`../../migrations/${migration}.sql`, import.meta.url), 'utf8'))
+  }
+  const env = { DB: testD1(db, role) }
   return async (method: string, body?: unknown, id?: string) => onRequest({ env, request: new Request(`https://example.com/api/penalties${id ? '/' + id : ''}`, {
     method, headers: role ? { Authorization: 'Bearer test' } : {},
     ...(body ? { body: JSON.stringify(body) } : {}),

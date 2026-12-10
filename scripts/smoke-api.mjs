@@ -22,6 +22,8 @@ db.exec(readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'u
 db.exec(readFileSync(new URL('../migrations/0002_live_state.sql', import.meta.url), 'utf8'))
 db.exec(readFileSync(new URL('../migrations/0003_schedule_draft.sql', import.meta.url), 'utf8'))
 db.exec(readFileSync(new URL('../migrations/0004_live_reliability.sql', import.meta.url), 'utf8'))
+db.exec(readFileSync(new URL('../migrations/0005_penalties.sql', import.meta.url), 'utf8'))
+db.exec(readFileSync(new URL('../migrations/0006_standings_snapshots.sql', import.meta.url), 'utf8'))
 
 class MockStatement {
   constructor(db, sql) {
@@ -53,8 +55,10 @@ const env = {
     async batch(stmts) {
       db.exec('BEGIN')
       try {
-        for (const s of stmts) await s.run()
+        const results = []
+        for (const s of stmts) results.push(await s.all())
         db.exec('COMMIT')
+        return results
       } catch (e) {
         db.exec('ROLLBACK')
         throw e

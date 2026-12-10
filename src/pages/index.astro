@@ -75,16 +75,13 @@ const base = import.meta.env.BASE_URL
   </div>
   <script>
     import { supabase } from '../lib/supabase'
-    import { loadPenalties } from '../lib/penaltiesClient'
+    import { loadStandings } from '../lib/standingsClient'
     import { season, teams } from '../lib/data'
     import { compareUpcoming, compareFinished } from '../lib/schedule'
     import { mapDbGame, splitGames } from '../lib/renderSchedule'
-    import { teamStyle, esc, renderTeamTable, standingsAsOf } from '../lib/renderStandings'
-    import { aggregateTeamBoard } from '../lib/aggregate'
-    import { computeTeamBoard } from '../lib/standings'
+    import { teamStyle, esc, renderTeamTable } from '../lib/renderStandings'
 
     const base = import.meta.env.BASE_URL
-    const teamNames = teams.teams.map((t) => t.name)
 
     ;(async () => {
       const { data, error } = await supabase.from('games').select('*').order('date', { ascending: true })
@@ -150,26 +147,17 @@ const base = import.meta.env.BASE_URL
       }
     })()
 
-    // 首页队伍榜（DB 现算 26-27 常规赛，静态回退由 SSR 承担）
+    // 首页队伍榜读取后台保存的快照，静态回退由 SSR 承担。
     ;(async () => {
-      const { data: fin, error: finErr } = await supabase.from('games').select('*').eq('status', 'finished')
-      if (finErr || !fin) return
-      const penalties = (await loadPenalties(season.season)).filter((penalty) => penalty.stage === '常规赛')
-      const finished = (fin as any[]).filter((g) => g.season === season.season).map(mapDbGame)
-      const regGames = finished.filter((g) => g.stage === '常规赛')
-      if (regGames.length === 0 && penalties.length === 0) return
+      const snapshot = await loadStandings(season.season)
       const stage = season.stages.find((s) => s.name === '常规赛')
-      const board = computeTeamBoard(
-        aggregateTeamBoard(regGames, undefined, teamNames, penalties),
-        stage?.promoteRank ?? 6,
-        teamNames,
-      )
+      const board = snapshot.stages.find((s) => s.name === '常规赛')!
       const box = document.getElementById('home-board')
       if (box) {
         box.innerHTML =
-          renderTeamTable('常规赛', board, teams.teams, stage?.totalGames ?? 48) +
-          `<p class="as-of as-of-team">${standingsAsOf(regGames) ?? ''}</p>`
+          renderTeamTable('常规赛', board.teamRows, teams.teams, stage?.totalGames ?? 48) +
+          `<p class="as-of as-of-team">${board.asOf ?? ''}</p>`
       }
-    })()
+    })().catch((error) => console.error('积分榜加载失败', error))
   </script>
 </BaseLayout>
