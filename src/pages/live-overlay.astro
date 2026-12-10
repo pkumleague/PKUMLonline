@@ -46,7 +46,7 @@ const base = import.meta.env.BASE_URL
 
       <section id="score-board" class="score-board"></section>
       <aside id="team-standings-panel" class="team-standings-panel" aria-label="阶段队伍积分榜" aria-hidden="true">
-        <div class="team-standings-head"><span>位次</span><span>队名</span><span>pt</span></div>
+        <div class="team-standings-head"><span>顺位</span><span>队名</span><span>pt</span></div>
         <ol id="team-standings-list" class="team-standings-list"></ol>
       </aside>
       <div id="connection-warning" class="connection-warning" role="status">直播数据连接中断</div>
@@ -1169,7 +1169,7 @@ const base = import.meta.env.BASE_URL
       .team-standings-panel {
         position: absolute;
         z-index: 3;
-        top: calc(50% - 40px);
+        top: calc(50% - 80px);
         left: 24px;
         box-sizing: border-box;
         width: 206px;
@@ -1197,7 +1197,7 @@ const base = import.meta.env.BASE_URL
         column-gap: 10px;
         align-items: center;
       }
-      .team-standings-head { height: 28px; font-size: 14px; font-weight: 400; background: #116423; color: #fff; }
+      .team-standings-head { height: 28px; font-size: 14px; font-weight: 400; }
       .team-standings-list { margin: 0; padding: 0; list-style: none; }
       .team-standings-list li { box-sizing: border-box; height: 32px; border-top: 1px solid rgb(255 255 255 / 15%); }
       .team-standings-head span, .team-standings-list li span { white-space: nowrap; }
