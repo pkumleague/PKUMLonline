@@ -96,12 +96,13 @@ describe('队伍积分显示', () => {
     })
     vm.runInContext(overlayFunction('syncTeamPoints'), context)
     vm.runInContext('syncTeamPoints(state, seats)', context)
-    context.state = { showTeamPoints: true, teamStandings: seats.map((seat, i) => ({ team: seat.team, points: 24, rank: i + 1 })) }
+    context.state = { showTeamPoints: true, teamStandings: seats.map((seat, i) => ({ team: seat.team, points: i === 3 ? -123 : 24, rank: i === 3 ? 10 : i + 1 })) }
     vm.runInContext('syncTeamPoints(state, seats)', context)
     expect(cards[0].classList.contains('team-points-mode')).toBe(false)
     expect(cards[0].classList.contains('team-points-exit')).toBe(true)
     vi.advanceTimersByTime(500)
-    expect(labels[1].textContent).toBe('24.0pt\u00a0\u00a02位')
+    expect(labels[1].textContent).toBe('24.0pt\u00a02位')
+    expect(labels[3].textContent).toBe('-123.0pt\u00a010位')
     expect(cards[0].classList.contains('team-points-mode')).toBe(true)
     vi.advanceTimersByTime(500)
     const run = context.teamPointsRun

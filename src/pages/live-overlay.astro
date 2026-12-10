@@ -332,7 +332,7 @@ const base = import.meta.env.BASE_URL
           cards.forEach((card, i) => {
             const standing = standings.find((row) => row.team === seats[i]?.team)
             const label = card.querySelector('.team-score')
-            const text = standing ? `${formatPt(standing.points)}pt\u00a0\u00a0${standing.rank}位` : '—'
+            const text = standing ? `${formatPt(standing.points)}pt\u00a0${standing.rank}位` : '—'
             if (label && label.textContent !== text) label.textContent = text
             card.classList.toggle('team-points-mode', show)
           })
@@ -1169,10 +1169,10 @@ const base = import.meta.env.BASE_URL
       .team-standings-panel {
         position: absolute;
         z-index: 3;
-        top: 50%;
+        top: calc(50% - 40px);
         left: 24px;
         box-sizing: border-box;
-        width: 272px;
+        width: 206px;
         padding: 8px 12px;
         transform: translateY(-50%);
         background: rgb(0 0 0 / 40%);
@@ -1193,13 +1193,14 @@ const base = import.meta.env.BASE_URL
       }
       .team-standings-head, .team-standings-list li {
         display: grid;
-        grid-template-columns: 30px minmax(0, 1fr) 98px;
+        grid-template-columns: 30px 34px 98px;
         column-gap: 10px;
         align-items: center;
       }
-      .team-standings-head { height: 28px; font-size: 14px; font-weight: 400; }
+      .team-standings-head { height: 28px; font-size: 14px; font-weight: 400; background: #116423; color: #fff; }
       .team-standings-list { margin: 0; padding: 0; list-style: none; }
       .team-standings-list li { box-sizing: border-box; height: 32px; border-top: 1px solid rgb(255 255 255 / 15%); }
+      .team-standings-head span, .team-standings-list li span { white-space: nowrap; }
       .team-standings-head span:first-child, .team-standings-list li span:first-child { text-align: center; }
       .team-standings-head span:last-child, .team-standings-list li span:last-child { text-align: right; }
 
@@ -1695,8 +1696,8 @@ const base = import.meta.env.BASE_URL
       }
 
       @media (max-width: 1280px) {
-        .team-standings-panel { left: 12px; width: 224px; padding: 6px 8px; font-size: 16px; }
-        .team-standings-head, .team-standings-list li { grid-template-columns: 26px minmax(0, 1fr) 82px; column-gap: 8px; }
+        .team-standings-panel { left: 12px; width: 168px; padding: 6px 8px; font-size: 16px; }
+        .team-standings-head, .team-standings-list li { grid-template-columns: 26px 28px 82px; column-gap: 8px; }
         .team-standings-list li { height: 28px; }
         .event-bug {
           top: 24px;
