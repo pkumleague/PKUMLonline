@@ -157,6 +157,15 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
       selKey: null,
     }
 
+    let editBackup: {
+      currentDora: typeof currentDora
+      currentWaits: typeof currentWaits
+      liveOnly: typeof liveOnly
+      form: typeof form
+      resetDraft: typeof resetDraft
+    } | null = null
+    let editWasPublished = false
+
     function showErr(message: string) { errEl.textContent = message }
     function clearErr() { errEl.textContent = '' }
     function showSync(message: string, kind: 'idle' | 'busy' | 'waiting' | 'ok' | 'error' = 'idle') {
@@ -170,12 +179,19 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
       return node
     }
 
+    let tilePickerOpen = false
+
     function openTilePicker(mode: 'dora' | 'wait', initialCodes: string[] = []): Promise<string | null> {
+      if (tilePickerOpen) return Promise.resolve(null)
+      tilePickerOpen = true
       return new Promise((resolve) => {
         const backdrop = el('div', 'tile-picker-backdrop')
         const dialog = el('section', 'tile-picker-dialog')
         let selected = new Set(initialCodes.filter((code) => PICKER_TILE_ORDER.includes(code)))
         const previousOverflow = document.body.style.overflow
+        const tileButtons = new Map<string, HTMLButtonElement>()
+        const confirm = el('button', 'confirm', '确认') as HTMLButtonElement
+        let closed = false
 
         const sortedSelection = () => [...selected].sort(
           (a, b) => PICKER_TILE_ORDER.indexOf(a) - PICKER_TILE_ORDER.indexOf(b),
@@ -184,9 +200,12 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
           ? sortedSelection()[0] ?? null
           : sortedSelection().join('') || null
         const close = (value: string | null) => {
+          if (closed) return
+          closed = true
           document.removeEventListener('keydown', onKeydown)
           document.body.style.overflow = previousOverflow
           backdrop.remove()
+          tilePickerOpen = false
           resolve(value)
         }
         const onKeydown = (event: KeyboardEvent) => {
@@ -196,47 +215,53 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
           if (mode === 'dora') selected = new Set([code])
           else if (selected.has(code)) selected.delete(code)
           else selected.add(code)
-          renderPicker()
+          updatePicker()
         }
-        const renderPicker = () => {
-          dialog.innerHTML = ''
-          dialog.appendChild(el('h2', '', mode === 'dora' ? '选择宝牌' : '选择听牌'))
-          dialog.appendChild(el(
-            'p',
-            'tile-picker-note',
-            mode === 'dora' ? '一次只能选择一张普通麻将牌。' : '可选择多种听牌，重复点击会取消选择。',
-          ))
-          const rows = el('div', 'tile-picker-rows')
-          for (const row of PICKER_TILE_ROWS) {
-            const rowEl = el('div', 'tile-picker-suit-row')
-            rowEl.appendChild(el('strong', '', row.label))
-            const tileList = el('div', 'tile-picker-tiles')
-            for (const code of row.codes) {
-              const button = el('button', 'tile-picker-tile') as HTMLButtonElement
-              button.type = 'button'
-              button.classList.toggle('is-selected', selected.has(code))
-              const image = document.createElement('img')
-              image.src = tileImageSrc(code)
-              image.alt = tileLabel(code)
-              button.appendChild(image)
-              button.addEventListener('click', () => selectTile(code))
-              tileList.appendChild(button)
-            }
-            rowEl.appendChild(tileList)
-            rows.appendChild(rowEl)
-          }
-          dialog.appendChild(rows)
-          const actions = el('div', 'tile-picker-actions')
-          const cancel = el('button', 'cancel', '退出') as HTMLButtonElement
-          cancel.type = 'button'
-          cancel.addEventListener('click', () => close(null))
-          const confirm = el('button', 'confirm', '确认') as HTMLButtonElement
-          confirm.type = 'button'
+        const updatePicker = () => {
+          tileButtons.forEach((button, code) => {
+            const isSelected = selected.has(code)
+            button.classList.toggle('is-selected', isSelected)
+            button.setAttribute('aria-pressed', String(isSelected))
+          })
           confirm.disabled = !confirmValue()
-          confirm.addEventListener('click', () => close(confirmValue()))
-          actions.append(cancel, confirm)
-          dialog.appendChild(actions)
         }
+
+        dialog.appendChild(el('h2', '', mode === 'dora' ? '选择宝牌' : '选择听牌'))
+        dialog.appendChild(el(
+          'p',
+          'tile-picker-note',
+          mode === 'dora' ? '一次只能选择一张普通麻将牌。' : '可选择多种听牌，重复点击会取消选择。',
+        ))
+        const rows = el('div', 'tile-picker-rows')
+        for (const row of PICKER_TILE_ROWS) {
+          const rowEl = el('div', 'tile-picker-suit-row')
+          rowEl.appendChild(el('strong', '', row.label))
+          const tileList = el('div', 'tile-picker-tiles')
+          for (const code of row.codes) {
+            const button = el('button', 'tile-picker-tile') as HTMLButtonElement
+            button.type = 'button'
+            button.dataset.code = code
+            const image = document.createElement('img')
+            image.loading = 'eager'
+            image.src = tileImageSrc(code)
+            image.alt = tileLabel(code)
+            button.appendChild(image)
+            button.addEventListener('click', () => selectTile(code))
+            tileButtons.set(code, button)
+            tileList.appendChild(button)
+          }
+          rowEl.appendChild(tileList)
+          rows.appendChild(rowEl)
+        }
+        dialog.appendChild(rows)
+        const actions = el('div', 'tile-picker-actions')
+        const cancel = el('button', 'cancel', '退出') as HTMLButtonElement
+        cancel.type = 'button'
+        cancel.addEventListener('click', () => close(null))
+        confirm.type = 'button'
+        confirm.addEventListener('click', () => close(confirmValue()))
+        actions.append(cancel, confirm)
+        dialog.appendChild(actions)
 
         backdrop.addEventListener('click', (event) => {
           if (event.target === backdrop) close(null)
@@ -245,7 +270,7 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
         document.body.appendChild(backdrop)
         document.body.style.overflow = 'hidden'
         document.addEventListener('keydown', onKeydown)
-        renderPicker()
+        updatePicker()
       })
     }
 
@@ -374,6 +399,7 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
 
     function publish(summary?: { id: string }) {
       if (!gameId) return
+      if (editingOrder != null) editWasPublished = true
       const state = JSON.parse(JSON.stringify(buildLiveState(summary)))
       state.publishId = crypto.randomUUID()
       localStorage.setItem(draftStorageKey(), JSON.stringify(state))
@@ -539,6 +565,12 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
       panel.appendChild(el('h2', '', '画面控制'))
       if (editingOrder != null) {
         panel.appendChild(el('p', 'import-hint', `正在${editMode === 'rewind' ? '回退重录' : '修改'}第 ${editingOrder} 局`))
+        const cancelRow = el('div', 'live-actions')
+        const cancelBtn = el('button', '', editMode === 'rewind' ? '取消回退，返回当前局' : '取消修改，返回当前局') as HTMLButtonElement
+        cancelBtn.type = 'button'
+        cancelBtn.addEventListener('click', cancelEdit)
+        cancelRow.appendChild(cancelBtn)
+        panel.appendChild(cancelRow)
       }
 
       const doraRow = el('div', 'live-row')
@@ -703,6 +735,8 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
       editMode = null
       editState = null
       resetDraft = null
+      editBackup = null
+      editWasPublished = false
       resetForm()
       publish()
       render()
@@ -971,6 +1005,8 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
       editingOrder = null
       editMode = null
       editState = null
+      editBackup = null
+      editWasPublished = false
       resetForm()
       const next = nextRound(st.round, result)
       publish()
@@ -1028,6 +1064,8 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
       editMode = null
       editState = null
       resetDraft = null
+      editBackup = null
+      editWasPublished = false
       resetForm()
       publish()
       render()
@@ -1084,6 +1122,10 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
     function openEdit(order: number, mode: 'edit' | 'rewind') {
       const stored = rounds.find((round) => round.order === order)
       if (!stored || stored.reset || !stored.win_type) return
+      if (!editBackup) {
+        editBackup = structuredClone({ currentDora, currentWaits, liveOnly, form, resetDraft })
+        editWasPublished = false
+      }
       const before = replayGame(rounds.filter((round) => round.order < order)).current
       editingOrder = order
       editMode = mode
@@ -1114,6 +1156,24 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
       form.selKey = null
       render()
       window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
+
+    function cancelEdit() {
+      if (!editBackup) return
+      const restoreOverlay = editWasPublished
+      currentDora = editBackup.currentDora
+      currentWaits = editBackup.currentWaits
+      liveOnly = editBackup.liveOnly
+      Object.assign(form, editBackup.form)
+      resetDraft = editBackup.resetDraft
+      editingOrder = null
+      editMode = null
+      editState = null
+      editBackup = null
+      editWasPublished = false
+      if (restoreOverlay) publish()
+      render()
+      showErr('已取消，本次未保存的修改已丢弃，已返回当前局。')
     }
 
     function seatIndexOfSafe(seat: string | null): number | null {
