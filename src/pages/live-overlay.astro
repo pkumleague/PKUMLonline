@@ -1172,12 +1172,12 @@ const base = import.meta.env.BASE_URL
         top: calc(50% - 80px);
         left: 24px;
         box-sizing: border-box;
-        width: 206px;
-        padding: 8px 12px;
+        width: 350px;
+        padding: 12px 20px;
         transform: translateY(-50%);
         background: rgb(0 0 0 / 40%);
         color: #fff;
-        font-size: 18px;
+        font-size: 32px;
         font-weight: 700;
         line-height: 1;
         font-variant-numeric: tabular-nums;
@@ -1193,13 +1193,13 @@ const base = import.meta.env.BASE_URL
       }
       .team-standings-head, .team-standings-list li {
         display: grid;
-        grid-template-columns: 30px 34px 98px;
-        column-gap: 10px;
+        grid-template-columns: 52px 64px 162px;
+        column-gap: 16px;
         align-items: center;
       }
-      .team-standings-head { height: 28px; font-size: 14px; font-weight: 400; }
+      .team-standings-head { height: 40px; font-size: 24px; font-weight: 400; }
       .team-standings-list { margin: 0; padding: 0; list-style: none; }
-      .team-standings-list li { box-sizing: border-box; height: 32px; border-top: 1px solid rgb(255 255 255 / 15%); }
+      .team-standings-list li { box-sizing: border-box; height: 50px; border-top: 1px solid rgb(255 255 255 / 15%); }
       .team-standings-head span, .team-standings-list li span { white-space: nowrap; }
       .team-standings-head span:first-child, .team-standings-list li span:first-child { text-align: center; }
       .team-standings-head span:last-child, .team-standings-list li span:last-child { text-align: right; }
@@ -1696,9 +1696,10 @@ const base = import.meta.env.BASE_URL
       }
 
       @media (max-width: 1280px) {
-        .team-standings-panel { left: 12px; width: 168px; padding: 6px 8px; font-size: 16px; }
-        .team-standings-head, .team-standings-list li { grid-template-columns: 26px 28px 82px; column-gap: 8px; }
-        .team-standings-list li { height: 28px; }
+        .team-standings-panel { left: 12px; width: 304px; padding: 8px 12px; font-size: 28px; }
+        .team-standings-head, .team-standings-list li { grid-template-columns: 44px 56px 156px; column-gap: 12px; }
+        .team-standings-head { height: 36px; font-size: 22px; }
+        .team-standings-list li { height: 44px; }
         .event-bug {
           top: 24px;
           right: 34px;
