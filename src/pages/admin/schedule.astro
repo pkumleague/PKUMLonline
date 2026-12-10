@@ -184,12 +184,22 @@ import PenaltyPanel from '../../components/PenaltyPanel.astro'
       seatSelects().forEach((select) => { select.disabled = locked })
     }
 
+    let draftEditVersion: string | null = null
+    let draftEditConflict: string | null = null
     async function scheduleDraftRequest(path = '', options: RequestInit = {}) {
+      if (options.method && draftEditConflict) return { ok: false, body: {}, error: draftEditConflict }
       const token = localStorage.getItem(TOKEN_KEY)
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
       if (token) headers.Authorization = `Bearer ${token}`
+      if (options.method && draftEditVersion !== null) headers['If-Match'] = draftEditVersion
       const res = await fetch(`${base}api/schedule-draft${path}`, { ...options, headers })
       const body = await res.json().catch(() => ({}))
+      if (res.ok) draftEditVersion = res.headers.get('X-Edit-Version')
+      if (res.status === 409) {
+        draftEditConflict = body?.error?.message ?? '赛程已被修改，请刷新后再操作'
+        errEl.style.color = '#b91c1c'
+        errEl.setAttribute('role', 'alert')
+      }
       return { ok: res.ok, body, error: body?.error?.message ?? '请求失败' }
     }
 
@@ -692,10 +702,11 @@ import PenaltyPanel from '../../components/PenaltyPanel.astro'
       await load()
     })
     async function discardScheduleDraftOnLeave() {
-      if (!hasScheduleDraft || publishingScheduleDraft) return
+      if (!hasScheduleDraft || publishingScheduleDraft || draftEditConflict) return
       const token = localStorage.getItem(TOKEN_KEY)
       const headers: Record<string, string> = { 'Content-Type': 'application/json' }
       if (token) headers.Authorization = `Bearer ${token}`
+      if (draftEditVersion !== null) headers['If-Match'] = draftEditVersion
       try {
         await fetch(`${base}api/schedule-draft/discard`, { method: 'POST', headers, keepalive: true })
       } catch {

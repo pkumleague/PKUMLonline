@@ -438,10 +438,6 @@ import AdminShell from '../../../../components/admin/AdminShell.astro'
       }))
       btn.disabled = true
       btn.textContent = '提交中…'
-      if (game.status === 'finished') {
-        const u = await supabase.rpc('unfinish_game', { p_game_id: gameId })
-        if (u.error) { showErr('退回失败：' + u.error.message); btn.disabled = false; btn.textContent = '修改并重新提交'; return }
-      }
       const { error } = await supabase.rpc('finish_game', { p_game_id: gameId, p_seats: seats })
       if (error) { showErr('提交失败：' + error.message); btn.disabled = false; btn.textContent = game.status === 'finished' ? '修改并重新提交' : '提交为赛果'; return }
       location.href = base + 'admin/schedule/'

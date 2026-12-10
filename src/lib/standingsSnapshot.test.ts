@@ -33,8 +33,12 @@ function setup() {
       values (?,'26-27','常规赛','2026-12-10','第1半庄',?,?)`).run(id, status, JSON.stringify(seats))
   }
   async function call(path: string, method = 'GET', body?: unknown) {
+    const parts = path.split('?')[0].split('/')
+    const resource = parts[0] === 'schedule-draft' ? 'schedule' : parts[0]
+    const id = resource === 'schedule' ? 'main' : parts[1]
+    const version = id ? sql.prepare('select version from edit_versions where resource = ? and record_id = ?').get(resource, id)?.version ?? 0 : 0
     return onRequest({ env: { DB }, request: new Request(`https://example.com/api/${path}`, {
-      method, headers: { Authorization: 'Bearer test' },
+      method, headers: { Authorization: 'Bearer test', 'If-Match': String(version) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     }) })
   }

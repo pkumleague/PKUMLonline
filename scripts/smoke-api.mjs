@@ -24,6 +24,7 @@ db.exec(readFileSync(new URL('../migrations/0003_schedule_draft.sql', import.met
 db.exec(readFileSync(new URL('../migrations/0004_live_reliability.sql', import.meta.url), 'utf8'))
 db.exec(readFileSync(new URL('../migrations/0005_penalties.sql', import.meta.url), 'utf8'))
 db.exec(readFileSync(new URL('../migrations/0006_standings_snapshots.sql', import.meta.url), 'utf8'))
+db.exec(readFileSync(new URL('../migrations/0007_edit_versions.sql', import.meta.url), 'utf8'))
 
 class MockStatement {
   constructor(db, sql) {
@@ -83,6 +84,11 @@ async function hashPassword(password) {
 async function call(path, { method = 'GET', token, body } = {}) {
   const headers = { 'Content-Type': 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
+  const parts = path.slice(1).split('?')[0].split('/')
+  const resource = parts[0] === 'schedule-draft' ? 'schedule' : parts[0] === 'rounds' ? 'games' : parts[0]
+  const id = resource === 'schedule' ? 'main' : parts[0] === 'rounds'
+    ? db.prepare('select game_id from rounds where id = ?').get(parts[1])?.game_id : parts[1]
+  if (id) headers['If-Match'] = String(db.prepare('select version from edit_versions where resource = ? and record_id = ?').get(resource, id)?.version ?? 0)
   const req = new Request(`http://localhost/api${path}`, {
     method,
     headers,

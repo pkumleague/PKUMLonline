@@ -16,12 +16,13 @@ afterEach(() => { databases.splice(0).forEach((db) => db.close()) })
 function api(role: string | null) {
   const db = new DatabaseSync(':memory:')
   databases.push(db)
-  for (const migration of ['0001_init', '0005_penalties', '0006_standings_snapshots']) {
+  for (const migration of ['0001_init', '0003_schedule_draft', '0005_penalties', '0006_standings_snapshots', '0007_edit_versions']) {
     db.exec(readFileSync(new URL(`../../migrations/${migration}.sql`, import.meta.url), 'utf8'))
   }
   const env = { DB: testD1(db, role) }
   return async (method: string, body?: unknown, id?: string) => onRequest({ env, request: new Request(`https://example.com/api/penalties${id ? '/' + id : ''}`, {
-    method, headers: role ? { Authorization: 'Bearer test' } : {},
+    method, headers: { ...(role ? { Authorization: 'Bearer test' } : {}),
+      ...(id ? { 'If-Match': String(db.prepare("select version from edit_versions where resource = 'penalties' and record_id = ?").get(id)?.version ?? 0) } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   }) })
 }

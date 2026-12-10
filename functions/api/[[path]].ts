@@ -11,6 +11,7 @@ import roster from '../../data/current_roster.json'
 import teams from '../../data/teams.json'
 import { commitStandings, readStandings } from '../../src/lib/serverStandings'
 import { standingsSeason } from '../../src/lib/standingsSnapshot'
+import { editConflict, editVersion, guardedDatabase } from '../../src/lib/editGuard'
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -216,7 +217,7 @@ async function requireRole(env, request, roles, message = 'forbidden') {
 }
 
 async function listPenalties(env) {
-  const rows = await allRows(env.DB.prepare('select id, season, stage, date, target_type, team, player, amount, reason from penalties order by date desc, created_at desc, id'))
+  const rows = await allRows(env.DB.prepare("select id, season, stage, date, target_type, team, player, amount, reason, (select version from edit_versions where resource = 'penalties' and record_id = penalties.id) as edit_version from penalties order by date desc, created_at desc, id"))
   return json({ data: rows })
 }
 
@@ -243,7 +244,7 @@ async function savePenalty(env, request, id = null) {
 }
 
 async function getGameRow(env, id) {
-  return env.DB.prepare('select * from games where id = ?1').bind(id).first()
+  return env.DB.prepare("select *, (select version from edit_versions where resource = 'games' and record_id = games.id) as edit_version from games where id = ?1").bind(id).first()
 }
 
 async function getRoundRow(env, id) {
@@ -312,7 +313,7 @@ async function handleAuthMe(env, request) {
 // ---------------------------------------------------------------------------
 
 async function listGames(env) {
-  const rows = await allRows(env.DB.prepare('select * from games order by date asc'))
+  const rows = await allRows(env.DB.prepare("select *, (select version from edit_versions where resource = 'games' and record_id = games.id) as edit_version from games order by date asc"))
   return json({ data: rows.map(gameFromRow) })
 }
 
@@ -334,12 +335,12 @@ async function getAnnouncement(env, id) {
 }
 
 async function listUnarranged(env) {
-  const rows = await allRows(env.DB.prepare('select * from unarranged_games order by seq asc'))
+  const rows = await allRows(env.DB.prepare("select *, (select version from edit_versions where resource = 'unarranged' and record_id = unarranged_games.id) as edit_version from unarranged_games order by seq asc"))
   return json({ data: rows.map(unarrangedFromRow) })
 }
 
 async function getUnarranged(env, id) {
-  const row = await env.DB.prepare('select * from unarranged_games where id = ?1').bind(id).first()
+  const row = await env.DB.prepare("select *, (select version from edit_versions where resource = 'unarranged' and record_id = unarranged_games.id) as edit_version from unarranged_games where id = ?1").bind(id).first()
   if (!row) return error('unarranged game not found', 404)
   return json({ data: unarrangedFromRow(row) })
 }
@@ -639,7 +640,6 @@ async function scheduleDraftState(env) {
     if (!sameJson(baseGames, games) || !sameJson(baseUnarranged, unarranged)) {
       return { hasChanges: true, baseGames, games, baseUnarranged, unarranged, updatedAt: row.updated_at }
     }
-    await env.DB.prepare('delete from schedule_draft_state where id = 1').run()
   }
   const current = await currentSchedule(env)
   return { hasChanges: false, baseGames: current.games, games: current.games, baseUnarranged: current.unarranged, unarranged: current.unarranged, updatedAt: null }
@@ -956,11 +956,12 @@ async function assignPlayer(env, request, gameId) {
 }
 
 async function finishGame(env, request, gameId) {
-  const { response } = await requireRole(env, request, ['referee', 'admin'], 'forbidden')
+  const { auth, response } = await requireRole(env, request, ['referee', 'admin'], 'forbidden')
   if (response) return response
   const game = await getGameRow(env, gameId)
   if (!game) return error('game not found', 404)
-  if (game.status !== 'upcoming') return error('game already finished')
+  if (Number(request.headers.get('If-Match')) !== game.edit_version) throw editConflict()
+  if (game.status !== 'upcoming' && auth.profile.role !== 'admin') return error('仅管理员可修改已提交赛果', 403)
   const body = await readBody(request)
   const inputSeats = Array.isArray(body.seats) ? body.seats : []
   if (inputSeats.length !== 4) return error('seats must be 4')
@@ -1021,13 +1022,19 @@ async function unfinishGame(env, request, gameId) {
 // Router
 // ---------------------------------------------------------------------------
 
-export async function onRequest(context) {
+async function routeRequest(context) {
   const { request, env } = context
   const url = new URL(request.url)
   const parts = url.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean)
   const method = request.method.toUpperCase()
 
   try {
+    if (parts[0] === 'standings' && parts[1] === 'rebuild' && method === 'POST') {
+      const { response } = await requireRole(env, request, ['admin'], '仅管理员可重新计算积分榜')
+      if (response) return response
+      await commitStandings(env.DB)
+      return json({ ok: true })
+    }
     if (parts[0] === 'standings' && parts.length === 1 && method === 'GET') {
       if (url.searchParams.get('season') !== standingsSeason) return error('暂仅提供当前赛季积分榜', 400)
       return json({ data: await readStandings(env.DB) })
@@ -1105,6 +1112,34 @@ export async function onRequest(context) {
     return error('not found', 404)
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
-    return error(message, 400)
+    return error(message, e?.status ?? 400)
+  }
+}
+
+export async function onRequest(context) {
+  const { request, env } = context
+  const parts = new URL(request.url).pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean)
+  let resource = null
+  let id = null
+  if (parts[0] === 'schedule-draft') { resource = 'schedule'; id = 'main' }
+  else if (['games', 'penalties', 'unarranged'].includes(parts[0]) && parts[1] && !['live-state', 'live-ack'].includes(parts[2])) {
+    resource = parts[0]; id = decodeURIComponent(parts[1])
+  } else if (parts[0] === 'rounds' && parts[1]) {
+    const round = await getRoundRow(env, decodeURIComponent(parts[1]))
+    if (round) { resource = 'games'; id = round.game_id }
+  }
+  try {
+    const before = resource ? await editVersion(env.DB, resource, id) : null
+    const writing = !['GET', 'HEAD', 'OPTIONS'].includes(request.method)
+    if (resource && writing && await getAuth(env, request)) {
+      const expected = request.headers.get('If-Match')
+      if (expected === null || !/^\d+$/.test(expected) || Number(expected) !== before) throw editConflict()
+    }
+    const guarded = resource && writing ? guardedDatabase(env.DB, resource, id, request.headers.get('If-Match')) : null
+    const response = await routeRequest({ ...context, env: guarded ? { ...env, DB: guarded } : env })
+    if (response.ok && resource) response.headers.set('X-Edit-Version', String(guarded?.committedVersion ?? before))
+    return response
+  } catch (e) {
+    return error(e instanceof Error ? e.message : String(e), e?.status ?? 400)
   }
 }

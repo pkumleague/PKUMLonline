@@ -12,11 +12,41 @@
 
 const API_PREFIX = import.meta.env.BASE_URL || '/'
 const TOKEN_KEY = 'pkuml_session_token'
+const editVersions = new Map<string, number>()
+const roundGames = new Map<string, string>()
+const blockedEdits = new Map<string, string>()
+
+function editResource(path: string) {
+  const parts = path.split('?')[0].split('/')
+  if (['games', 'penalties', 'unarranged'].includes(parts[0]) && parts[1]) return `${parts[0]}/${decodeURIComponent(parts[1])}`
+  if (parts[0] === 'rounds' && roundGames.has(decodeURIComponent(parts[1]))) return `games/${roundGames.get(decodeURIComponent(parts[1]))}`
+  return null
+}
+
+function showEditConflict(message: string) {
+  let notice = document.getElementById('edit-conflict-notice')
+  if (!notice) {
+    notice = document.createElement('div')
+    notice.id = 'edit-conflict-notice'
+    notice.setAttribute('role', 'alert')
+    notice.style.cssText = 'position:sticky;top:0;z-index:10000;padding:16px;background:#fff1f0;color:#b91c1c;border:2px solid #b91c1c;font-weight:700;'
+    document.body.prepend(notice)
+  }
+  notice.textContent = message
+}
 
 async function apiRequest(path: string, options: RequestInit = {}) {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   const token = localStorage.getItem(TOKEN_KEY)
   if (token) headers.Authorization = `Bearer ${token}`
+  const resource = editResource(path)
+  const writing = options.method && options.method !== 'GET'
+  if (writing && resource && blockedEdits.has(resource)) {
+    const message = blockedEdits.get(resource)!
+    showEditConflict(message)
+    return { ok: false, status: 409, body: {}, error: { message } }
+  }
+  if (writing && resource && editVersions.has(resource)) headers['If-Match'] = String(editVersions.get(resource))
   const res = await fetch(`${API_PREFIX}api/${path}`, { ...options, headers })
   let body: any = {}
   try {
@@ -25,6 +55,11 @@ async function apiRequest(path: string, options: RequestInit = {}) {
     // non-JSON response
   }
   if (!res.ok) {
+    if (res.status === 409) {
+      const message = body?.error?.message ?? '记录已被修改，请刷新后再操作'
+      if (resource) blockedEdits.set(resource, message)
+      showEditConflict(message)
+    }
     return {
       ok: false,
       status: res.status,
@@ -32,6 +67,16 @@ async function apiRequest(path: string, options: RequestInit = {}) {
       error: { message: body?.error?.message || `请求失败（HTTP ${res.status}）` },
     }
   }
+  const parts = path.split('?')[0].split('/')
+  if (!writing && ['games', 'penalties', 'unarranged'].includes(parts[0]) && !parts[2]) {
+    const rows = Array.isArray(body.data) ? body.data : body.data ? [body.data] : []
+    rows.forEach((row: any) => { if (row.edit_version != null) editVersions.set(`${parts[0]}/${row.id}`, row.edit_version) })
+  }
+  if (parts[0] === 'games' && parts[2] === 'rounds' && Array.isArray(body.data)) {
+    body.data.forEach((row: any) => roundGames.set(row.id, decodeURIComponent(parts[1])))
+  }
+  const version = res.headers.get('X-Edit-Version')
+  if (resource && version !== null && (writing || !editVersions.has(resource))) editVersions.set(resource, Number(version))
   return { ok: true, status: res.status, body }
 }
 

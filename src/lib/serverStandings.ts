@@ -40,6 +40,7 @@ export async function commitStandings(db, statements = [], change = {}) {
       ])
       return payload
     } catch (err) {
+      if (err.status === 409) throw err
       const latest = await db.prepare('select version from standings_source where id = 1').first()
       if (latest.version === version) throw err
     }

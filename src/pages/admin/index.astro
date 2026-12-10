@@ -11,6 +11,12 @@ import AdminShell from '../../components/admin/AdminShell.astro'
       <li><a href={`${import.meta.env.BASE_URL}admin/schedule/`}>赛程、赛果与判罚管理</a></li>
       <li><a href={`${import.meta.env.BASE_URL}teams/`}>队伍与选手（名单见 data/current_roster.json）</a></li>
     </ul>
+    <section class="export-panel admin-only">
+      <h2>积分榜维护</h2>
+      <p>根据已保存的赛果和判罚重新计算积分榜，不修改原始记录。正常录入时无需点击。</p>
+      <div class="export-actions"><button id="rebuild-standings">重新计算积分榜</button></div>
+      <p id="rebuild-status" role="status"></p>
+    </section>
     <section class="export-panel">
       <h2>积分榜图片导出</h2>
       <p>按当前阶段的已完赛赛果生成图片；图片规则与前台积分榜一致。</p>
@@ -39,6 +45,27 @@ import AdminShell from '../../components/admin/AdminShell.astro'
     import { loadStandings } from '../../lib/standingsClient'
     import { season, teams } from '../../lib/data'
     import { formatPct, formatPt, formatScore } from '../../lib/standings'
+
+    document.getElementById('rebuild-standings')?.addEventListener('click', async (event) => {
+      if (!window.confirm('重新计算当前赛季积分榜？此操作不会修改赛果和判罚记录。')) return
+      const button = event.currentTarget as HTMLButtonElement
+      const status = document.getElementById('rebuild-status')!
+      button.disabled = true
+      status.textContent = '正在重新计算…'
+      try {
+        const token = localStorage.getItem('pkuml_session_token')
+        const response = await fetch(`${import.meta.env.BASE_URL}api/standings/rebuild`, {
+          method: 'POST', headers: { Authorization: `Bearer ${token ?? ''}` },
+        })
+        const body = await response.json()
+        if (!response.ok) throw new Error(body.error?.message ?? '重新计算失败')
+        status.style.color = '#116423'
+        status.textContent = '积分榜已重新计算，请刷新前台查看。'
+      } catch (error) {
+        status.style.color = '#b91c1c'
+        status.textContent = `重新计算失败：${error instanceof Error ? error.message : String(error)}；原始赛果和判罚未修改。`
+      } finally { button.disabled = false }
+    })
 
     const exportStatus = document.getElementById('export-status')!
     const exportPreview = document.getElementById('export-preview') as HTMLImageElement
