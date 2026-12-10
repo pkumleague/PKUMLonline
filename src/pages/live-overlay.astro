@@ -59,7 +59,8 @@ const base = import.meta.env.BASE_URL
       import { dealerSeat, seatWindFromDealer } from '../lib/scoring'
       import { replayGame } from '../lib/replay'
       import { rawScoreOf, rankPointsForScores } from '../lib/aggregate'
-      import { liveStorageKey, tileImageSrc, tileLabel } from '../lib/live'
+      import { initialLiveState, liveStorageKey, tileImageSrc, tileLabel } from '../lib/live'
+      import { formatPt } from '../lib/standings'
 
       const params = new URLSearchParams(location.search)
       const gameId = params.get('id') ?? 'default'
@@ -87,6 +88,7 @@ const base = import.meta.env.BASE_URL
       let lastText = ''
       let remoteState = null
       let remoteRevision = 0
+      let bootstrapState = null
       let displayedScores = null
       let previousSettled = 0
       let animationTimer = 0
@@ -101,6 +103,9 @@ const base = import.meta.env.BASE_URL
       let scoreAnimationRun = 0
       let scoreAnimationTimers = []
       let animationTargetScores = null
+      let teamPointsKey = ''
+      let teamPointsRun = 0
+      let teamPointsTimers = []
       let lastRemoteSuccessAt = Date.now()
       let lastAckAt = 0
       let ackInFlight = false
@@ -134,9 +139,16 @@ const base = import.meta.env.BASE_URL
           lastRemoteSuccessAt = Date.now()
           connectionWarning?.classList.remove('visible')
           if (!body?.data) {
-            remoteState = null
+            if (!bootstrapState) {
+              const gameResponse = await fetch(`${apiBase}api/games/${encodeURIComponent(gameId)}`, { cache: 'no-store', signal: controller.signal })
+              if (!gameResponse.ok) throw new Error(`HTTP ${gameResponse.status}`)
+              const gameBody = await gameResponse.json()
+              if (!gameBody?.data) throw new Error('赛程不存在')
+              bootstrapState = initialLiveState(gameId, gameBody.data)
+            }
+            remoteState = bootstrapState
             remoteRevision = 0
-            overlay?.classList.add('is-empty')
+            render()
             return
           }
           if (incomingRevision > remoteRevision) {
@@ -211,7 +223,10 @@ const base = import.meta.env.BASE_URL
           dora: state.currentDora,
           currentOrder,
         })
-        if (nextText === lastText) return
+        if (nextText === lastText) {
+          syncTeamPoints(state, seats)
+          return
+        }
         lastText = nextText
         if (animationTargetScores) cancelScoreAnimation(true)
         cancelTopTransition()
@@ -249,6 +264,47 @@ const base = import.meta.env.BASE_URL
             setDisplayedDealer(dealer)
           }, 6000)
         }
+        syncTeamPoints(state, seats)
+      }
+
+      function syncTeamPoints(state, seats) {
+        const show = state.showTeamPoints === true
+        const standings = state.teamStandings ?? []
+        const key = JSON.stringify({ show, seats: seats.map(playerCardKey), standings: show ? standings : [] })
+        if (key === teamPointsKey) return
+        const first = !teamPointsKey
+        teamPointsKey = key
+        const run = ++teamPointsRun
+        teamPointsTimers.forEach((timer) => window.clearTimeout(timer))
+        teamPointsTimers = []
+        const cards = [...board.querySelectorAll('.player-lower')]
+        cards.forEach((card) => card.classList.remove('team-points-exit', 'team-points-enter'))
+        const apply = () => {
+          cards.forEach((card, i) => {
+            const standing = standings.find((row) => row.team === seats[i]?.team)
+            const label = card.querySelector('.team-score')
+            const text = standing ? `${formatPt(standing.points)}\u00a0\u00a0${standing.rank}位` : '—'
+            if (label && label.textContent !== text) label.textContent = text
+            card.classList.toggle('team-points-mode', show)
+          })
+        }
+        if (first) {
+          apply()
+          return
+        }
+        cards.forEach((card) => card.classList.add('team-points-exit'))
+        teamPointsTimers.push(window.setTimeout(() => {
+          if (run !== teamPointsRun) return
+          apply()
+          cards.forEach((card) => {
+            card.classList.remove('team-points-exit')
+            card.classList.add('team-points-enter')
+          })
+          teamPointsTimers.push(window.setTimeout(() => {
+            if (run !== teamPointsRun) return
+            cards.forEach((card) => card.classList.remove('team-points-enter'))
+          }, 500))
+        }, 500))
       }
 
       function cancelTopTransition() {
@@ -305,6 +361,9 @@ const base = import.meta.env.BASE_URL
         scoreLabel.dataset.score = String(Number(score ?? 25000))
         scoreLabel.textContent = formatScore(score ?? 25000)
         scorePlate.appendChild(scoreLabel)
+        const teamScoreLabel = document.createElement('span')
+        teamScoreLabel.className = 'team-score'
+        scorePlate.appendChild(teamScoreLabel)
         info.append(playerLabel, delta, scorePlate)
         card.append(waits, poolChange, portrait, info)
         return card
@@ -1102,7 +1161,7 @@ const base = import.meta.env.BASE_URL
         color: #fff;
         font-size: 36px;
         font-weight: 950;
-        background: rgb(var(--team-rgb) / 80%);
+        background: rgb(var(--team-rgb) / 60%);
         border-radius: 8px;
         box-shadow: none;
         text-shadow:
@@ -1226,7 +1285,7 @@ const base = import.meta.env.BASE_URL
         box-shadow: 0 0 10px rgb(237 25 49 / 90%);
       }
 
-      .score {
+      .score, .team-score {
         color: #fff;
         font-size: 52px;
         font-variant-numeric: tabular-nums;
@@ -1237,6 +1296,15 @@ const base = import.meta.env.BASE_URL
         text-shadow: none;
         transition: filter 180ms ease;
       }
+
+      .team-score { display: none; white-space: pre; }
+      .player-lower.team-points-mode .team-score { display: block; }
+      .player-lower.team-points-mode .score { display: none; }
+      .player-lower.team-points-mode .player { visibility: hidden; }
+      .player-lower.team-points-exit .score-plate,
+      .player-lower.team-points-exit .player { animation: delta-exit 500ms ease-in forwards; }
+      .player-lower.team-points-enter .score-plate,
+      .player-lower.team-points-enter .player { animation: delta-enter 500ms ease-out forwards; }
 
       .tile-row {
         display: flex;

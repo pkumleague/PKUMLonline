@@ -95,6 +95,8 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
     import { dealerSeat, nextRound, settleRound } from '../../../lib/scoring'
     import { replayGame, roundLabel, seatLabel } from '../../../lib/replay'
     import { liveStorageKey, emptyLiveOnly, parseTileInput, tileImageSrc, tileLabel } from '../../../lib/live'
+    import { loadStageTeamBoard } from '../../../lib/teamStandingsClient'
+    import type { LiveTeamStanding } from '../../../lib/live'
     import type { RoundResult, RoundState } from '../../../lib/scoring'
     import type { StoredRound } from '../../../lib/replay'
     import type { PointsTable } from '../../../lib/types'
@@ -131,6 +133,9 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
     let rounds: StoredRound[] = []
     let currentDora: string[] = []
     let currentWaits: string[][] = [[], [], [], []]
+    let showTeamPoints = false
+    let teamStandings: LiveTeamStanding[] = []
+    let teamPointsLoading = false
     let liveOnly = emptyLiveOnly()
     let editingOrder: number | null = null
     let editMode: 'edit' | 'rewind' | null = null
@@ -311,9 +316,10 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
         return
       }
       game = g
-      await restore()
+      const needsInitialPublish = await restore()
       render()
       expectedOverlayRevision = serverRevision
+      if (needsInitialPublish) publish()
       void checkOverlayStatus()
       window.setInterval(checkOverlayStatus, 2000)
     }
@@ -360,12 +366,15 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
       } else if (remoteAvailable) {
         showSync('服务器尚无直播状态', 'idle')
       }
+      return remoteAvailable && !remoteState
     }
 
     function applyLiveState(state: any) {
       rounds = state.rounds ?? []
       currentDora = state.currentDora ?? []
       currentWaits = state.currentWaits ?? [[], [], [], []]
+      showTeamPoints = state.showTeamPoints === true
+      teamStandings = state.teamStandings ?? []
       if (Array.isArray(state.currentRiichi)) form.riichi = [0, 1, 2, 3].map((i) => Boolean(state.currentRiichi[i]))
       liveOnly = state.liveOnly ?? emptyLiveOnly()
       liveOnly.scoreOverridesByOrder = {}
@@ -384,6 +393,8 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
         currentDora,
         currentWaits,
         currentRiichi: [...form.riichi],
+        showTeamPoints,
+        teamStandings,
         scoreOverride: null,
         liveOnly,
         baseRevision: serverRevision,
@@ -409,6 +420,31 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
     function publishToOverlay() {
       if (!game) return
       publish()
+    }
+
+    async function toggleTeamPoints() {
+      if (!game || teamPointsLoading) return
+      teamPointsLoading = true
+      const button = document.getElementById('toggle-team-points') as HTMLButtonElement | null
+      if (button) button.disabled = true
+      clearErr()
+      try {
+        if (!showTeamPoints) {
+          const board = await loadStageTeamBoard(game.season, game.stage)
+          if (game.seats.some((seat: any) => !board.some((row) => row.team === seat.team))) {
+            throw new Error('该阶段的队伍榜尚无本场全部队伍的积分，请先确认阶段榜单')
+          }
+          teamStandings = board.map(({ team, points, rank }) => ({ team, points, rank }))
+        }
+        showTeamPoints = !showTeamPoints
+        publish()
+        if (button) button.textContent = showTeamPoints ? '显示牌局分数' : '显示队伍pt'
+      } catch (error) {
+        showErr(`切换失败：${error instanceof Error ? error.message : String(error)}`)
+      } finally {
+        teamPointsLoading = false
+        if (button) button.disabled = false
+      }
     }
 
     function queueRemotePublish(state: any) {
@@ -799,11 +835,16 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
       nextBtn.addEventListener('click', saveAndNext)
       const publishBtn = el('button', '', '放送')
       publishBtn.addEventListener('click', publishToOverlay)
+      const teamPointsBtn = el('button', '', showTeamPoints ? '显示牌局分数' : '显示队伍pt') as HTMLButtonElement
+      teamPointsBtn.id = 'toggle-team-points'
+      teamPointsBtn.type = 'button'
+      teamPointsBtn.disabled = teamPointsLoading
+      teamPointsBtn.addEventListener('click', () => { void toggleTeamPoints() })
       const exportBtn = el('button', '', '导出 JSON')
       exportBtn.addEventListener('click', exportJson)
       const clearBtn = el('button', 'danger', '清除全部直播录入')
       clearBtn.addEventListener('click', clearLiveRecords)
-      actions.append(nextBtn, publishBtn, exportBtn, clearBtn)
+      actions.append(nextBtn, publishBtn, teamPointsBtn, exportBtn, clearBtn)
       if (isHanchanComplete(replayGame(rounds))) {
         const summaryBtn = el('button', 'primary', '放送总结')
         summaryBtn.addEventListener('click', () => {

@@ -30,6 +30,8 @@ export interface LiveState {
   currentDora: string[]
   currentWaits: string[][]
   currentRiichi?: boolean[]
+  showTeamPoints?: boolean
+  teamStandings?: LiveTeamStanding[]
   scoreOverride: number[] | null
   liveOnly: LiveOnlyData
   /** 一次性的赛后总结放送信号；不参与逐局 JSON 导出。 */
@@ -39,6 +41,21 @@ export interface LiveState {
   /** 本机草稿所基于的服务器版本；不用于叠加页排序。 */
   baseRevision?: number
   updatedAt: string
+}
+
+export interface LiveTeamStanding {
+  team: string
+  points: number
+  rank: number
+}
+
+export function initialLiveState(gameId: string, game: unknown): LiveState {
+  return {
+    version: 1, gameId, game, rounds: [], currentDora: [],
+    currentWaits: [[], [], [], []], currentRiichi: [false, false, false, false],
+    scoreOverride: null, liveOnly: emptyLiveOnly(), showTeamPoints: false,
+    updatedAt: '',
+  }
 }
 
 export function liveStorageKey(gameId: string): string {

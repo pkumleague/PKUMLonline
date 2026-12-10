@@ -40,8 +40,9 @@ import AdminShell from '../../components/admin/AdminShell.astro'
     import { season, teams } from '../../lib/data'
     import rosterRaw from '../../../data/current_roster.json'
     import { mapDbGame } from '../../lib/renderSchedule'
-    import { aggregatePlayerBoard, aggregateTeamBoard, carryFrom, stageTeamTotals } from '../../lib/aggregate'
-    import { computePlayerBoard, computeTeamBoard, formatPct, formatPt, formatScore } from '../../lib/standings'
+    import { aggregatePlayerBoard } from '../../lib/aggregate'
+    import { computePlayerBoard, formatPct, formatPt, formatScore } from '../../lib/standings'
+    import { stageTeamBoard } from '../../lib/teamStandings'
     import { activeStageFromGames, standingsAsOf } from '../../lib/renderStandings'
 
     const teamNames = teams.teams.map((team) => team.name)
@@ -216,15 +217,8 @@ import AdminShell from '../../components/admin/AdminShell.astro'
       const stageName = activeStageFromGames([...games, ...penalties], stageNames) ?? stageNames[0]
       const stage = season.stages.find((item) => item.name === stageName)!
       const byStage = (name: string) => games.filter((game) => game.stage === name)
-      const regTotals = stageTeamTotals(byStage('常规赛'), penaltiesFor('常规赛'))
-      const semiTotals = stageTeamTotals(byStage('半决赛'), penaltiesFor('半决赛'))
-      const carry = stageName === '常规赛' ? () => 0 : stageName === '半决赛' ? carryFrom(regTotals) : carryFrom(semiTotals)
       const stageGames = byStage(stageName)
-      const teamRows = computeTeamBoard(
-        aggregateTeamBoard(stageGames, carry, stageName === '常规赛' ? teamNames : undefined, penaltiesFor(stageName)),
-        stage.promoteRank,
-        teamNames,
-      )
+      const teamRows = stageTeamBoard(games, penalties, stageName)
       const playerRows = computePlayerBoard(
         aggregatePlayerBoard(stageGames, stageName === '常规赛' ? rosterPairs : undefined, penaltiesFor(stageName)),
         { teamOrder: teamNames, rosterIndex },

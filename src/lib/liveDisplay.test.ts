@@ -1,0 +1,156 @@
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { initialLiveState } from './live'
+import { stageTeamBoard } from './teamStandings'
+import { formatPt } from './standings'
+import type { Game } from './types'
+import type { Penalty } from './penalties'
+
+const source = readFileSync(new URL('../pages/live-overlay.astro', import.meta.url), 'utf8')
+function overlayFunction(name: string) {
+  const start = source.search(new RegExp(`      (?:async )?function ${name}\\(`))
+  const tail = source.slice(start + 1)
+  const next = tail.search(/\n      (?:async )?function /)
+  return source.slice(start, start + 1 + next)
+}
+function classes() {
+  const values = new Set<string>()
+  return {
+    add: (...names: string[]) => names.forEach((name) => values.add(name)),
+    remove: (...names: string[]) => names.forEach((name) => values.delete(name)),
+    toggle: (name: string, on: boolean) => on ? values.add(name) : values.delete(name),
+    contains: (name: string) => values.has(name),
+  }
+}
+afterEach(() => { vi.useRealTimers() })
+
+describe('直播初始显示', () => {
+  it('无放送记录时从赛程生成四家 25000 点的初始状态', async () => {
+    const game = { stage: '常规赛', seats: [{ team: '海盗', player: '甲' }] }
+    const fetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ data: null, revision: 0 }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ data: game }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ data: null, revision: 0 }) })
+    const render = vi.fn()
+    const overlayClasses = classes()
+    const context = vm.createContext({
+      fetch, render, AbortController, Date, initialLiveState,
+      window: { setTimeout, clearTimeout }, apiBase: '/', gameId: 'g1',
+      overlay: { classList: overlayClasses }, connectionWarning: { classList: classes() },
+      bootstrapState: null, remoteState: null, remoteRevision: 0,
+      lastRemoteSuccessAt: Date.now(),
+    })
+    vm.runInContext(overlayFunction('refreshRemoteState'), context)
+    await vm.runInContext('refreshRemoteState()', context)
+    expect(context.remoteState).toMatchObject({ game, rounds: [], currentWaits: [[], [], [], []], showTeamPoints: false })
+    expect(render).toHaveBeenCalledOnce()
+    expect(overlayClasses.contains('is-empty')).toBe(false)
+    await vm.runInContext('refreshRemoteState()', context)
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
+  it('已有远端状态时直接显示原状态，不覆盖为初始状态', async () => {
+    const saved = { rounds: [{ order: 1 }], showTeamPoints: true }
+    const render = vi.fn()
+    const context = vm.createContext({
+      fetch: vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: saved, revision: 3 }) }),
+      render, AbortController, Date, initialLiveState,
+      window: { setTimeout, clearTimeout }, apiBase: '/', gameId: 'g1',
+      connectionWarning: { classList: classes() }, lastRemoteSuccessAt: Date.now(),
+      remoteState: null, remoteRevision: 0, bootstrapState: null, readyAckRevision: 0,
+      scheduleRevisionAcknowledgement: vi.fn(), acknowledgeRevision: vi.fn(),
+    })
+    vm.runInContext(overlayFunction('refreshRemoteState'), context)
+    await vm.runInContext('refreshRemoteState()', context)
+    expect(context.remoteState).toBe(saved)
+    expect(context.remoteRevision).toBe(3)
+    expect(context.bootstrapState).toBeNull()
+  })
+})
+
+describe('队伍积分显示', () => {
+  it('复用网站阶段榜单：阶段积分、判罚和持越结果一致', () => {
+    const seats = ['海盗', '格斗', '樱花', '火山'].map((team, i) => ({
+      seat: ['东', '南', '西', '北'][i], team, name: `选手${i}`, points: [40000, 30000, 20000, 10000][i],
+    }))
+    const games: Game[] = [
+      { stage: '常规赛', date: '2026-12-09', status: 'finished', seats },
+      { stage: '半决赛', date: '2026-12-10', status: 'finished', seats },
+    ]
+    const penalties: Penalty[] = [{ id: 'p1', season: '26-27', stage: '常规赛', date: '2026-12-09', target_type: 'team', team: '海盗', player: null, amount: -20, reason: '测试' }]
+    expect(stageTeamBoard(games, penalties, '常规赛').find((row) => row.team === '海盗')).toMatchObject({ points: 40, rank: 1 })
+    expect(stageTeamBoard(games, penalties, '半决赛').find((row) => row.team === '海盗')).toMatchObject({ points: 80, carry: 20, stagePoints: 60, rank: 1 })
+  })
+
+  it('以原节点切换，500ms 后显示队伍pt与排名，重复状态不重播动画', () => {
+    vi.useFakeTimers()
+    const seats = ['海盗', '格斗', '樱花', '火山'].map((team) => ({ team }))
+    const labels = seats.map(() => ({ textContent: '' }))
+    const cards = seats.map((_, i) => ({ classList: classes(), querySelector: () => labels[i] }))
+    const context = vm.createContext({
+      window: { setTimeout, clearTimeout }, board: { querySelectorAll: () => cards },
+      teamPointsKey: '', teamPointsRun: 0, teamPointsTimers: [], formatPt,
+      playerCardKey: (seat: { team: string }) => seat.team,
+      state: { showTeamPoints: false }, seats,
+    })
+    vm.runInContext(overlayFunction('syncTeamPoints'), context)
+    vm.runInContext('syncTeamPoints(state, seats)', context)
+    context.state = { showTeamPoints: true, teamStandings: seats.map((seat, i) => ({ team: seat.team, points: 24, rank: i + 1 })) }
+    vm.runInContext('syncTeamPoints(state, seats)', context)
+    expect(cards[0].classList.contains('team-points-mode')).toBe(false)
+    expect(cards[0].classList.contains('team-points-exit')).toBe(true)
+    vi.advanceTimersByTime(500)
+    expect(labels[1].textContent).toBe('24.0\u00a0\u00a02位')
+    expect(cards[0].classList.contains('team-points-mode')).toBe(true)
+    vi.advanceTimersByTime(500)
+    const run = context.teamPointsRun
+    vm.runInContext('syncTeamPoints(state, seats)', context)
+    expect(context.teamPointsRun).toBe(run)
+    expect(cards[0].classList.contains('team-points-enter')).toBe(false)
+    context.state = { showTeamPoints: false }
+    vm.runInContext('syncTeamPoints(state, seats)', context)
+    vi.advanceTimersByTime(1000)
+    expect(cards[0].classList.contains('team-points-mode')).toBe(false)
+  })
+
+  it('快速来回切换时，旧定时器不会覆盖最终模式', () => {
+    vi.useFakeTimers()
+    const card = { classList: classes(), querySelector: () => ({ textContent: '' }) }
+    const context = vm.createContext({
+      window: { setTimeout, clearTimeout }, board: { querySelectorAll: () => [card] },
+      teamPointsKey: '', teamPointsRun: 0, teamPointsTimers: [], formatPt,
+      playerCardKey: () => '海盗',
+    })
+    vm.runInContext(overlayFunction('syncTeamPoints'), context)
+    vm.runInContext("syncTeamPoints({showTeamPoints:false}, [{team:'海盗'}]); syncTeamPoints({showTeamPoints:true}, [{team:'海盗'}])", context)
+    vi.advanceTimersByTime(100)
+    vm.runInContext("syncTeamPoints({showTeamPoints:false}, [{team:'海盗'}])", context)
+    vi.advanceTimersByTime(1000)
+    expect(card.classList.contains('team-points-mode')).toBe(false)
+    expect(card.classList.contains('team-points-enter')).toBe(false)
+  })
+
+  it('仅切换队伍pt时不打断正在进行的牌局结算或上方局面更新', () => {
+    const scores = [26000, 25000, 25000, 24000]
+    const round = { wind: '东', number: 2, honba: 0 }
+    const seats = [{ team: '海盗' }]
+    const state = { game: { seats }, currentWaits: [[], [], [], []], currentDora: [], showTeamPoints: true }
+    const cancelScoreAnimation = vi.fn()
+    const cancelTopTransition = vi.fn()
+    const syncTeamPoints = vi.fn()
+    const context = vm.createContext({
+      readState: () => state, overlay: { classList: classes() },
+      replayGame: () => ({ current: { round, scores, settled: 1 } }),
+      maybePlaySummary: vi.fn(), dealerSeat: () => 1,
+      playerCardKey: (seat: { team: string }) => seat.team,
+      lastText: JSON.stringify({ scores, seats: ['海盗'], dealer: 1, round, waits: state.currentWaits, dora: [], currentOrder: 2 }),
+      animationTargetScores: scores, cancelScoreAnimation, cancelTopTransition, syncTeamPoints,
+    })
+    vm.runInContext(overlayFunction('render'), context)
+    vm.runInContext('render()', context)
+    expect(syncTeamPoints).toHaveBeenCalledOnce()
+    expect(cancelScoreAnimation).not.toHaveBeenCalled()
+    expect(cancelTopTransition).not.toHaveBeenCalled()
+  })
+})
