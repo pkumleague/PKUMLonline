@@ -136,6 +136,8 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
     let showTeamPoints = false
     let teamStandings: LiveTeamStanding[] = []
     let teamPointsLoading = false
+    let showTeamTable = false
+    let teamTableLoading = false
     let liveOnly = emptyLiveOnly()
     let editingOrder: number | null = null
     let editMode: 'edit' | 'rewind' | null = null
@@ -374,6 +376,7 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
       currentDora = state.currentDora ?? []
       currentWaits = state.currentWaits ?? [[], [], [], []]
       showTeamPoints = state.showTeamPoints === true
+      showTeamTable = state.showTeamTable === true
       teamStandings = state.teamStandings ?? []
       if (Array.isArray(state.currentRiichi)) form.riichi = [0, 1, 2, 3].map((i) => Boolean(state.currentRiichi[i]))
       liveOnly = state.liveOnly ?? emptyLiveOnly()
@@ -394,6 +397,7 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
         currentWaits,
         currentRiichi: [...form.riichi],
         showTeamPoints,
+        showTeamTable,
         teamStandings,
         scoreOverride: null,
         liveOnly,
@@ -444,6 +448,32 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
       } finally {
         teamPointsLoading = false
         if (button) button.disabled = false
+      }
+    }
+
+    async function toggleTeamTable() {
+      if (!game || teamTableLoading) return
+      teamTableLoading = true
+      const button = document.getElementById('toggle-team-table') as HTMLButtonElement | null
+      if (button) button.disabled = true
+      clearErr()
+      try {
+        if (!showTeamTable) {
+          const board = await loadStageTeamBoard(game.season, game.stage)
+          if (!board.length) throw new Error('该阶段队伍榜暂无数据')
+          teamStandings = board.map(({ team, points, rank }) => ({ team, points, rank }))
+        }
+        showTeamTable = !showTeamTable
+        publish()
+      } catch (error) {
+        showErr(`切换失败：${error instanceof Error ? error.message : String(error)}`)
+      } finally {
+        teamTableLoading = false
+        const currentButton = document.getElementById('toggle-team-table') as HTMLButtonElement | null
+        if (currentButton) {
+          currentButton.disabled = false
+          currentButton.textContent = showTeamTable ? '隐藏队伍积分表' : '显示队伍积分表'
+        }
       }
     }
 
@@ -824,11 +854,16 @@ import AdminShell from '../../../components/admin/AdminShell.astro'
       teamPointsBtn.type = 'button'
       teamPointsBtn.disabled = teamPointsLoading
       teamPointsBtn.addEventListener('click', () => { void toggleTeamPoints() })
+      const teamTableBtn = el('button', '', showTeamTable ? '隐藏队伍积分表' : '显示队伍积分表') as HTMLButtonElement
+      teamTableBtn.id = 'toggle-team-table'
+      teamTableBtn.type = 'button'
+      teamTableBtn.disabled = teamTableLoading
+      teamTableBtn.addEventListener('click', () => { void toggleTeamTable() })
       const exportBtn = el('button', '', '导出 JSON')
       exportBtn.addEventListener('click', exportJson)
       const clearBtn = el('button', 'danger', '清除全部直播录入')
       clearBtn.addEventListener('click', clearLiveRecords)
-      actions.append(nextBtn, publishBtn, teamPointsBtn, exportBtn, clearBtn)
+      actions.append(nextBtn, publishBtn, teamPointsBtn, teamTableBtn, exportBtn, clearBtn)
       if (isHanchanComplete(replayGame(rounds))) {
         const summaryBtn = el('button', 'primary', '放送总结')
         summaryBtn.addEventListener('click', () => {

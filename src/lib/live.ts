@@ -31,6 +31,7 @@ export interface LiveState {
   currentWaits: string[][]
   currentRiichi?: boolean[]
   showTeamPoints?: boolean
+  showTeamTable?: boolean
   teamStandings?: LiveTeamStanding[]
   scoreOverride: number[] | null
   liveOnly: LiveOnlyData
@@ -53,7 +54,7 @@ export function initialLiveState(gameId: string, game: unknown): LiveState {
   return {
     version: 1, gameId, game, rounds: [], currentDora: [],
     currentWaits: [[], [], [], []], currentRiichi: [false, false, false, false],
-    scoreOverride: null, liveOnly: emptyLiveOnly(), showTeamPoints: false,
+    scoreOverride: null, liveOnly: emptyLiveOnly(), showTeamPoints: false, showTeamTable: false,
     updatedAt: '',
   }
 }

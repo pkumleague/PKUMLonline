@@ -145,7 +145,7 @@ describe('队伍积分显示', () => {
       maybePlaySummary: vi.fn(), dealerSeat: () => 1,
       playerCardKey: (seat: { team: string }) => seat.team,
       lastText: JSON.stringify({ scores, seats: ['海盗'], dealer: 1, round, waits: state.currentWaits, dora: [], currentOrder: 2 }),
-      animationTargetScores: scores, cancelScoreAnimation, cancelTopTransition, syncTeamPoints, syncRiichi: vi.fn(),
+      animationTargetScores: scores, cancelScoreAnimation, cancelTopTransition, syncTeamPoints, syncRiichi: vi.fn(), syncTeamTable: vi.fn(),
     })
     vm.runInContext(overlayFunction('render'), context)
     vm.runInContext('render()', context)
@@ -165,5 +165,79 @@ describe('队伍积分显示', () => {
     expect(waits[0].classList.contains('is-riichi')).toBe(false)
     vm.runInContext('syncRiichi({currentRiichi:[false,false,false,false]})', context)
     expect(waits.some((wait) => wait.classList.contains('is-riichi'))).toBe(false)
+  })
+})
+
+describe('左侧阶段队伍积分表', () => {
+  function harness() {
+    class Node {
+      children: Node[] = []
+      dataset: Record<string, string> = {}
+      textContent = ''
+      parent: Node | null = null
+      append(...nodes: Node[]) { nodes.forEach((node) => { node.parent = this; this.children.push(node) }) }
+      insertBefore(node: Node, before: Node | null) {
+        node.remove()
+        node.parent = this
+        const index = before ? this.children.indexOf(before) : this.children.length
+        this.children.splice(index, 0, node)
+      }
+      remove() {
+        if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this)
+        this.parent = null
+      }
+    }
+    const list = new Node()
+    const panel = { classList: classes(), setAttribute: vi.fn() }
+    const createElement = vi.fn(() => new Node())
+    const context = vm.createContext({
+      teamTableKey: '', teamTableList: list, teamTablePanel: panel,
+      document: { createElement }, formatPt,
+    })
+    vm.runInContext(overlayFunction('syncTeamTable'), context)
+    const update = (state: unknown) => {
+      context.state = state
+      vm.runInContext('syncTeamTable(state)', context)
+    }
+    return { list, panel, createElement, update }
+  }
+
+  const standings = Array.from({ length: 10 }, (_, i) => ({ team: `队伍${i + 1}`, rank: i + 1, points: 24 - i * 10 }))
+
+  it('新直播与旧状态均默认隐藏，不创建不必要的队伍行', () => {
+    expect(initialLiveState('g1', {}).showTeamTable).toBe(false)
+    const { panel, list, update } = harness()
+    update({ teamStandings: standings })
+    expect(panel.classList.contains('visible')).toBe(false)
+    expect(list.children).toHaveLength(0)
+  })
+
+  it('按阶段榜单显示全部10/6/4队，只有位次、队名、pt三列', () => {
+    const { panel, list, update } = harness()
+    for (const count of [10, 6, 4]) {
+      update({ showTeamTable: true, teamStandings: standings.slice(0, count).reverse() })
+      expect(list.children).toHaveLength(count)
+      expect(list.children[0].children.map((cell) => cell.textContent)).toEqual(['1', '队伍1', '24.0'])
+      expect(list.children.every((row) => row.children.length === 3)).toBe(true)
+      expect(panel.classList.contains('visible')).toBe(true)
+    }
+  })
+
+  it('重复放送不重建行，分数更新保留原节点，隐藏时保留行以完成淡出', () => {
+    const { panel, list, createElement, update } = harness()
+    update({ showTeamTable: true, teamStandings: standings })
+    const row = list.children[0]
+    const cells = [...row.children]
+    const creations = createElement.mock.calls.length
+    update({ showTeamTable: true, teamStandings: standings, updatedAt: 'new timestamp', showTeamPoints: true })
+    expect(createElement).toHaveBeenCalledTimes(creations)
+    const changed = standings.map((standing, i) => i === 0 ? { ...standing, points: -12.5 } : standing)
+    update({ showTeamTable: true, teamStandings: changed })
+    expect(list.children[0]).toBe(row)
+    expect(row.children).toEqual(cells)
+    expect(row.children[2].textContent).toBe('-12.5')
+    update({ showTeamTable: false, teamStandings: changed, showTeamPoints: true })
+    expect(panel.classList.contains('visible')).toBe(false)
+    expect(list.children[0]).toBe(row)
   })
 })

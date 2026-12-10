@@ -45,6 +45,10 @@ const base = import.meta.env.BASE_URL
       </section>
 
       <section id="score-board" class="score-board"></section>
+      <aside id="team-standings-panel" class="team-standings-panel" aria-label="阶段队伍积分榜" aria-hidden="true">
+        <div class="team-standings-head"><span>位次</span><span>队名</span><span>pt</span></div>
+        <ol id="team-standings-list" class="team-standings-list"></ol>
+      </aside>
       <div id="connection-warning" class="connection-warning" role="status">直播数据连接中断</div>
       <section id="summary-scene" class="summary-scene" aria-hidden="true">
         <header id="summary-heading" class="summary-heading"></header>
@@ -76,6 +80,8 @@ const base = import.meta.env.BASE_URL
       const poolLabel = document.getElementById('pool-label')
       const doraTiles = document.getElementById('dora-tiles')
       const board = document.getElementById('score-board')
+      const teamTablePanel = document.getElementById('team-standings-panel')
+      const teamTableList = document.getElementById('team-standings-list')
       const connectionWarning = document.getElementById('connection-warning')
       const summaryScene = document.getElementById('summary-scene')
       const summaryHeading = document.getElementById('summary-heading')
@@ -106,6 +112,7 @@ const base = import.meta.env.BASE_URL
       let teamPointsKey = ''
       let teamPointsRun = 0
       let teamPointsTimers = []
+      let teamTableKey = ''
       let lastRemoteSuccessAt = Date.now()
       let lastAckAt = 0
       let ackInFlight = false
@@ -205,6 +212,7 @@ const base = import.meta.env.BASE_URL
           return
         }
         overlay?.classList.remove('is-empty')
+        syncTeamTable(state)
 
         const rep = replayGame(state.rounds ?? [])
         maybePlaySummary(state, rep)
@@ -267,6 +275,39 @@ const base = import.meta.env.BASE_URL
         }
         syncRiichi(state)
         syncTeamPoints(state, seats)
+      }
+
+      function syncTeamTable(state) {
+        const rows = Array.isArray(state.teamStandings)
+          ? [...state.teamStandings].sort((a, b) => a.rank - b.rank) : []
+        const visible = state.showTeamTable === true && rows.length > 0
+        if (visible) {
+          const key = JSON.stringify(rows.map(({ team, points, rank }) => ({ team, points, rank })))
+          if (key !== teamTableKey) {
+            const existing = new Map([...teamTableList.children].map((row) => [row.dataset.team, row]))
+            const used = new Set()
+            rows.forEach((standing, i) => {
+              let row = existing.get(standing.team)
+              if (!row) {
+                row = document.createElement('li')
+                row.dataset.team = standing.team
+                row.append(...Array.from({ length: 3 }, () => document.createElement('span')))
+              }
+              const values = [String(standing.rank), standing.team, formatPt(standing.points)]
+              values.forEach((value, j) => {
+                if (row.children[j].textContent !== value) row.children[j].textContent = value
+              })
+              if (teamTableList.children[i] !== row) teamTableList.insertBefore(row, teamTableList.children[i] ?? null)
+              used.add(standing.team)
+            })
+            ;[...teamTableList.children].forEach((row) => {
+              if (!used.has(row.dataset.team)) row.remove()
+            })
+            teamTableKey = key
+          }
+        }
+        teamTablePanel.classList.toggle('visible', visible)
+        teamTablePanel.setAttribute('aria-hidden', String(!visible))
       }
 
       function syncRiichi(state) {
@@ -1125,6 +1166,43 @@ const base = import.meta.env.BASE_URL
         -webkit-mask-image: linear-gradient(135deg, rgb(0 0 0 / 0%) 0 calc(var(--wipe) - 16%), rgb(0 0 0 / 18%) calc(var(--wipe) - 6%), rgb(0 0 0 / 70%) calc(var(--wipe) + 5%), #000 calc(var(--wipe) + 14%) 100%);
       }
 
+      .team-standings-panel {
+        position: absolute;
+        z-index: 3;
+        top: 50%;
+        left: 24px;
+        box-sizing: border-box;
+        width: 272px;
+        padding: 8px 12px;
+        transform: translateY(-50%);
+        background: rgb(0 0 0 / 40%);
+        color: #fff;
+        font-size: 18px;
+        font-weight: 700;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition: opacity 500ms ease, visibility 0s linear 500ms;
+      }
+      .team-standings-panel.visible {
+        opacity: 1;
+        visibility: visible;
+        transition: opacity 500ms ease, visibility 0s;
+      }
+      .team-standings-head, .team-standings-list li {
+        display: grid;
+        grid-template-columns: 30px minmax(0, 1fr) 98px;
+        column-gap: 10px;
+        align-items: center;
+      }
+      .team-standings-head { height: 28px; font-size: 14px; font-weight: 400; }
+      .team-standings-list { margin: 0; padding: 0; list-style: none; }
+      .team-standings-list li { box-sizing: border-box; height: 32px; border-top: 1px solid rgb(255 255 255 / 15%); }
+      .team-standings-head span:first-child, .team-standings-list li span:first-child { text-align: center; }
+      .team-standings-head span:last-child, .team-standings-list li span:last-child { text-align: right; }
+
       .score-board {
         position: absolute;
         right: 72px;
@@ -1604,17 +1682,22 @@ const base = import.meta.env.BASE_URL
       .summary-active::before,
       .summary-active .score-bug,
       .summary-active .dora-bug,
+      .summary-active .team-standings-panel,
       .summary-active .score-board { opacity: 0; transition: opacity 350ms ease; }
 
       .is-empty .event-bug,
       .is-empty::before,
       .is-empty .score-bug,
       .is-empty .dora-bug,
+      .is-empty .team-standings-panel,
       .is-empty .score-board {
         display: none;
       }
 
       @media (max-width: 1280px) {
+        .team-standings-panel { left: 12px; width: 224px; padding: 6px 8px; font-size: 16px; }
+        .team-standings-head, .team-standings-list li { grid-template-columns: 26px minmax(0, 1fr) 82px; column-gap: 8px; }
+        .team-standings-list li { height: 28px; }
         .event-bug {
           top: 24px;
           right: 34px;
